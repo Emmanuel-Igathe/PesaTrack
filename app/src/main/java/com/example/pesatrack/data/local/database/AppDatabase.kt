@@ -11,15 +11,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
+import androidx.room.migration.Migration
+
 @Database(
     entities = [
         TransactionEntity::class,
         CategoryEntity::class,
         BudgetPeriodEntity::class,
         FinancialGoalEntity::class,
-        RecurringExpenseEntity::class
+        RecurringExpenseEntity::class,
+        DetectedTransactionEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -29,10 +32,36 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun budgetPeriodDao(): BudgetPeriodDao
     abstract fun financialGoalDao(): FinancialGoalDao
     abstract fun recurringExpenseDao(): RecurringExpenseDao
+    abstract fun detectedTransactionDao(): DetectedTransactionDao
 
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `detected_transactions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `referenceCode` TEXT,
+                        `sender` TEXT NOT NULL,
+                        `rawMessage` TEXT NOT NULL,
+                        `amount` REAL NOT NULL,
+                        `currency` TEXT NOT NULL,
+                        `type` TEXT NOT NULL,
+                        `suggestedCategoryName` TEXT NOT NULL,
+                        `counterparty` TEXT NOT NULL,
+                        `timestamp` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_detected_transactions_referenceCode` ON `detected_transactions` (`referenceCode`)"
+                )
+            }
+        }
 
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -41,6 +70,8 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "pesatrack_database"
                 )
+                    .addMigrations(MIGRATION_1_2)
+                    .fallbackToDestructiveMigration()
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             super.onCreate(db)

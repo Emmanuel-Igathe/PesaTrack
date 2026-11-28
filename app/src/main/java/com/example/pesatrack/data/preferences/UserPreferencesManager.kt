@@ -67,6 +67,8 @@ class UserPreferencesManager(private val context: Context) {
         val KEY_NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val KEY_BUDGET_ALERTS_ENABLED = booleanPreferencesKey("budget_alerts_enabled")
         val KEY_GOAL_REMINDERS_ENABLED = booleanPreferencesKey("goal_reminders_enabled")
+        val KEY_AUTO_RECORD_TRANSACTIONS = booleanPreferencesKey("auto_record_transactions")
+        val KEY_NOTIFICATION_READER_ENABLED = booleanPreferencesKey("notification_reader_enabled")
     }
 
     val isRegisteredFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -106,6 +108,14 @@ class UserPreferencesManager(private val context: Context) {
 
     val goalRemindersEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[KEY_GOAL_REMINDERS_ENABLED] ?: true
+    }
+
+    val autoRecordTransactionsFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_AUTO_RECORD_TRANSACTIONS] ?: false
+    }
+
+    val notificationReaderEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_NOTIFICATION_READER_ENABLED] ?: true
     }
 
     suspend fun registerUser(
@@ -155,6 +165,25 @@ class UserPreferencesManager(private val context: Context) {
     suspend fun setGoalRemindersEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_GOAL_REMINDERS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun updatePassword(newPasswordHash: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_PASSWORD_HASH] = newPasswordHash
+            prefs[KEY_IS_LOGGED_IN] = true
+        }
+    }
+
+    suspend fun setAutoRecordTransactions(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AUTO_RECORD_TRANSACTIONS] = enabled
+        }
+    }
+
+    suspend fun setNotificationReaderEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_NOTIFICATION_READER_ENABLED] = enabled
         }
     }
 }

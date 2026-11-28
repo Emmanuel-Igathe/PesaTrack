@@ -1,10 +1,8 @@
 package com.example.pesatrack.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -14,7 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -65,7 +62,7 @@ fun GoalsScreen(viewModel: MainViewModel) {
                 .padding(horizontal = 16.dp)
         ) {
             // Tabs
-            ScrollableTabRow(
+            PrimaryScrollableTabRow(
                 selectedTabIndex = selectedTab,
                 edgePadding = 0.dp,
                 modifier = Modifier.fillMaxWidth()
@@ -73,22 +70,26 @@ fun GoalsScreen(viewModel: MainViewModel) {
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
+                    icon = { Icon(Icons.Default.Stars, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     text = { Text("Active (${activeGoals.size})") }
                 )
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("Purchases 💻📱") }
+                    icon = { Icon(Icons.Default.ShoppingBag, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    text = { Text("Purchases") }
                 )
                 Tab(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    text = { Text("Savings 🏦") }
+                    icon = { Icon(Icons.Default.AccountBalance, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    text = { Text("Savings") }
                 )
                 Tab(
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
-                    text = { Text("Achieved ✓ (${achievedGoals.size})") }
+                    icon = { Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    text = { Text("Achieved (${achievedGoals.size})") }
                 )
             }
 
@@ -160,14 +161,15 @@ fun GoalsScreen(viewModel: MainViewModel) {
     }
 
     // Quick Contribute / Add Progress Dialog
-    goalToContribute?.let { goal ->
+    val currentGoal = goalToContribute
+    if (currentGoal != null) {
         AlertDialog(
             onDismissRequest = { goalToContribute = null },
-            title = { Text("Add Progress to '${goal.title}'") },
+            title = { Text("Add Progress to '${currentGoal.title}'") },
             text = {
                 Column {
                     Text(
-                        text = "Current: ${currencyInfo.symbol} ${goal.savedAmount} / ${currencyInfo.symbol} ${goal.targetAmount}",
+                        text = "Current: ${currencyInfo.symbol} ${currentGoal.savedAmount} / ${currencyInfo.symbol} ${currentGoal.targetAmount}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -187,8 +189,8 @@ fun GoalsScreen(viewModel: MainViewModel) {
                     onClick = {
                         val toAdd = contributionAmountText.toDoubleOrNull() ?: 0.0
                         if (toAdd > 0) {
-                            val newTotal = goal.savedAmount + toAdd
-                            viewModel.updateGoalProgress(goal, newTotal)
+                            val newTotal = currentGoal.savedAmount + toAdd
+                            viewModel.updateGoalProgress(currentGoal, newTotal)
                         }
                         goalToContribute = null
                     }
@@ -251,12 +253,23 @@ fun GoalDetailedCard(
                         )
                     }
                     if (goal.isAchieved) {
-                        Text(
-                            text = "Achieved ✓",
-                            color = EmeraldGreen,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = EmeraldGreen,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Achieved",
+                                color = EmeraldGreen,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
                 IconButton(onClick = onDelete) {

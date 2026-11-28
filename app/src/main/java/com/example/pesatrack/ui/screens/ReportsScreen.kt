@@ -1,13 +1,16 @@
 package com.example.pesatrack.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.pesatrack.data.local.entity.CategoryEntity
 import com.example.pesatrack.data.local.entity.TransactionEntity
+import com.example.pesatrack.ui.components.FinancialCircleChart
 import com.example.pesatrack.ui.components.getCategoryIcon
 import com.example.pesatrack.ui.theme.AlertRed
 import com.example.pesatrack.ui.theme.EmeraldGreen
@@ -35,14 +39,15 @@ fun ReportsScreen(viewModel: MainViewModel) {
     val transactions by viewModel.activePeriodTransactions.collectAsState()
     val categories by viewModel.categories.collectAsState()
 
-    var selectedPeriodFilter by remember { mutableStateOf("CURRENT") } // CURRENT, 2_MONTHS, 3_MONTHS, ALL
+    var selectedPeriodFilter by remember { mutableStateOf("PAST_MONTH") } // PAST_MONTH, CURRENT, PAST_2_MONTHS, PAST_3_MONTHS, ALL
 
     val filteredTransactions = remember(transactions, selectedPeriodFilter) {
         val now = System.currentTimeMillis()
         val oneMonthMillis = 30L * 24 * 60 * 60 * 1000
         when (selectedPeriodFilter) {
-            "2_MONTHS" -> transactions.filter { it.date >= (now - (2 * oneMonthMillis)) }
-            "3_MONTHS" -> transactions.filter { it.date >= (now - (3 * oneMonthMillis)) }
+            "PAST_MONTH" -> transactions.filter { it.date >= (now - oneMonthMillis) }
+            "PAST_2_MONTHS" -> transactions.filter { it.date >= (now - (2 * oneMonthMillis)) }
+            "PAST_3_MONTHS" -> transactions.filter { it.date >= (now - (3 * oneMonthMillis)) }
             "ALL" -> transactions
             else -> transactions // Current
         }
@@ -67,6 +72,28 @@ fun ReportsScreen(viewModel: MainViewModel) {
             TopAppBar(
                 title = { Text("Financial Reports & Analytics", fontWeight = FontWeight.Bold) },
                 actions = {
+                    IconButton(onClick = {
+                        val goals = viewModel.activeGoals.value
+                        val breakdown = expensesByCategory.map { (catId, amt) ->
+                            Pair(categoryMap[catId]?.name ?: "Uncategorized", amt)
+                        }
+                        val reportData = com.example.pesatrack.util.MonthlyReportData(
+                            monthName = period?.name ?: java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.US).format(java.util.Date()),
+                            currency = currencyInfo.symbol,
+                            totalIncome = totalIncome,
+                            totalExpense = totalExpense,
+                            netSavings = netSavings,
+                            savingsRate = savingsRate,
+                            categoryBreakdown = breakdown,
+                            goalsProgress = goals.map { Triple(it.title, it.currentAmount, it.targetAmount) }
+                        )
+                        val pdfFile = com.example.pesatrack.util.PdfReportGenerator.generateMonthlyReportPdf(context, reportData)
+                        if (pdfFile != null) {
+                            com.example.pesatrack.util.PdfReportGenerator.sharePdf(context, pdfFile)
+                        }
+                    }) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = "Download Monthly PDF Statement", tint = EmeraldGreen)
+                    }
                     IconButton(onClick = { viewModel.shareReport(context) }) {
                         Icon(Icons.Default.Share, contentDescription = "Share Report")
                     }
@@ -81,25 +108,32 @@ fun ReportsScreen(viewModel: MainViewModel) {
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Period selector (Past 1, 2, 3 months, All)
+            // Period selector (Past Month, Current Period, Past 2 Mo, Past 3 Mo, All)
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilterChip(
-                        selected = selectedPeriodFilter == "CURRENT",
-                        onClick = { selectedPeriodFilter = "CURRENT" },
-                        label = { Text("Current") }
+                        selected = selectedPeriodFilter == "PAST_MONTH",
+                        onClick = { selectedPeriodFilter = "PAST_MONTH" },
+                        label = { Text("Past Month") }
                     )
                     FilterChip(
-                        selected = selectedPeriodFilter == "2_MONTHS",
-                        onClick = { selectedPeriodFilter = "2_MONTHS" },
+                        selected = selectedPeriodFilter == "CURRENT",
+                        onClick = { selectedPeriodFilter = "CURRENT" },
+                        label = { Text("Current Period") }
+                    )
+                    FilterChip(
+                        selected = selectedPeriodFilter == "PAST_2_MONTHS",
+                        onClick = { selectedPeriodFilter = "PAST_2_MONTHS" },
                         label = { Text("Past 2 Mo") }
                     )
                     FilterChip(
-                        selected = selectedPeriodFilter == "3_MONTHS",
-                        onClick = { selectedPeriodFilter = "3_MONTHS" },
+                        selected = selectedPeriodFilter == "PAST_3_MONTHS",
+                        onClick = { selectedPeriodFilter = "PAST_3_MONTHS" },
                         label = { Text("Past 3 Mo") }
                     )
                     FilterChip(
@@ -107,6 +141,43 @@ fun ReportsScreen(viewModel: MainViewModel) {
                         onClick = { selectedPeriodFilter = "ALL" },
                         label = { Text("All Time") }
                     )
+                }
+            }
+
+            // Circular Financial Chart (Green for Money In, Red for Money Out, Center for Remaining)
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = when (selectedPeriodFilter) {
+                                "PAST_MONTH" -> "Past Month Financial Circle"
+                                "CURRENT" -> "Current Period Financial Circle"
+                                "PAST_2_MONTHS" -> "Past 2 Months Financial Circle"
+                                "PAST_3_MONTHS" -> "Past 3 Months Financial Circle"
+                                else -> "All-Time Financial Circle"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        FinancialCircleChart(
+                            income = totalIncome,
+                            expense = totalExpense,
+                            currencySymbol = currencyInfo.symbol
+                        )
+                    }
                 }
             }
 

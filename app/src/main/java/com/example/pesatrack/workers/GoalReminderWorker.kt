@@ -29,7 +29,7 @@ class GoalReminderWorker(
 
             BudgetNotificationHelper.sendGoalReminder(
                 context = appContext,
-                title = "🎯 Goal Progress: ${randomGoal.title}",
+                title = "Goal Progress: ${randomGoal.title}",
                 message = "You have saved ${progressPercent}% towards your goal. Keep going to reach your target!"
             )
         }

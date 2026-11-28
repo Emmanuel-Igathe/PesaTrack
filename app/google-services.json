@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "924593860895",
+    "project_id": "pesatrack-9c713",
+    "storage_bucket": "pesatrack-9c713.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:924593860895:android:75d6dc3856ef7e53b7402a",
+        "android_client_info": {
+          "package_name": "com.example.pesatrack"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAiQpFN_OmXaqw5UBVs6xi_53e0bazJrbA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -68,6 +68,18 @@ class MainViewModel(
         Currencies.getByCode(code)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Currencies.list[0])
 
+    val autoRecordEnabled: StateFlow<Boolean> = repository.userPreferences.autoRecordTransactionsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val notificationReaderEnabled: StateFlow<Boolean> = repository.userPreferences.notificationReaderEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    val pendingDetectedTransactions: StateFlow<List<DetectedTransactionEntity>> = repository.getPendingDetectedTransactions()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val pendingDetectedCount: StateFlow<Int> = repository.getPendingDetectedCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
     fun register(
         fullName: String,
         phoneNumber: String,
@@ -90,12 +102,38 @@ class MainViewModel(
     }
 
     suspend fun login(inputPassword: String): Boolean {
+        return login("", inputPassword)
+    }
+
+    suspend fun login(identifier: String, inputPassword: String): Boolean {
+        val profile = userProfile.value
+        val trimmedIdentifier = identifier.trim()
+        if (trimmedIdentifier.isNotBlank()) {
+            val matchesName = trimmedIdentifier.equals(profile.fullName.trim(), ignoreCase = true)
+            val matchesEmail = trimmedIdentifier.equals(profile.email.trim(), ignoreCase = true)
+            val matchesPhone = trimmedIdentifier == profile.phoneNumber.trim()
+            val matchesEmailUser = profile.email.contains("@") &&
+                    trimmedIdentifier.equals(profile.email.substringBefore("@").trim(), ignoreCase = true)
+            val profileEmpty = profile.fullName.isBlank() && profile.email.isBlank()
+
+            if (!matchesName && !matchesEmail && !matchesPhone && !matchesEmailUser && !profileEmpty) {
+                return false
+            }
+        }
+
         val storedHash = repository.userPreferences.storedPasswordHashFlow.first()
         val isValid = com.example.pesatrack.util.SecurityUtil.verifyPassword(inputPassword, storedHash)
         if (isValid) {
             repository.userPreferences.setLoggedIn(true)
         }
         return isValid
+    }
+
+    fun resetPassword(newPassword: String) {
+        viewModelScope.launch {
+            val newHash = com.example.pesatrack.util.SecurityUtil.hashPassword(newPassword)
+            repository.userPreferences.updatePassword(newHash)
+        }
     }
 
     fun logout() {
@@ -165,7 +203,7 @@ class MainViewModel(
                         hasAlert = true,
                         isExceeded = true,
                         spentPercentage = percentage,
-                        message = "⚠️ Budget Exceeded! You have spent ${percentage}% of your budget."
+                        message = "Budget Exceeded! You have spent ${percentage}% of your budget."
                     )
                 }
                 percentage >= 80 -> {
@@ -173,7 +211,7 @@ class MainViewModel(
                         hasAlert = true,
                         isExceeded = false,
                         spentPercentage = percentage,
-                        message = "⚠️ Warning: You have reached ${percentage}% of your period budget!"
+                        message = "Warning: You have reached ${percentage}% of your period budget!"
                     )
                 }
                 else -> BudgetAlertState()
@@ -304,13 +342,13 @@ class MainViewModel(
                 if (currentSpent >= period.totalIncome) {
                     BudgetNotificationHelper.sendBudgetAlert(
                         appContext,
-                        "⚠️ Budget Exceeded!",
+                        "Budget Exceeded!",
                         "You have exceeded your period budget! Total spent: $currSymbol $currentSpent / $currSymbol ${period.totalIncome}"
                     )
                 } else if (percentage >= 80) {
                     BudgetNotificationHelper.sendBudgetAlert(
                         appContext,
-                        "⚠️ Budget Warning ($percentage%)",
+                        "Budget Warning ($percentage%)",
                         "You've spent $percentage% of your budget. $currSymbol ${period.totalIncome - currentSpent} remaining."
                     )
                 }
@@ -432,5 +470,186 @@ class MainViewModel(
             reportContent = reportText,
             periodName = period?.name ?: "Monthly_Report"
         )
+    }
+
+    // Message Reader Settings & Review Actions
+    fun setAutoRecordEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.userPreferences.setAutoRecordTransactions(enabled)
+        }
+    }
+
+    fun setNotificationReaderEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.userPreferences.setNotificationReaderEnabled(enabled)
+        }
+    }
+
+    fun approveDetectedTransaction(
+        detected: DetectedTransactionEntity,
+        overrideCategoryId: Long? = null,
+        overrideAmount: Double? = null,
+        overrideDescription: String? = null
+    ) {
+        val period = activePeriod.value ?: return
+        viewModelScope.launch {
+            val finalAmount = overrideAmount ?: detected.amount
+            val finalDesc = overrideDescription ?: "${detected.counterparty} (${detected.sender})"
+
+            val targetCategory = if (overrideCategoryId != null) {
+                categories.value.firstOrNull { it.id == overrideCategoryId }
+            } else {
+                categories.value.firstOrNull { it.name.equals(detected.suggestedCategoryName, ignoreCase = true) }
+                    ?: categories.value.firstOrNull { if (detected.type == "INCOME") it.type == "INCOME" else it.type == "EXPENSE" }
+            }
+            val catId = targetCategory?.id ?: 1L
+
+            addTransaction(
+                amount = finalAmount,
+                type = detected.type,
+                categoryId = catId,
+                description = finalDesc,
+                date = detected.timestamp
+            )
+
+            repository.markDetectedAsApproved(detected.id)
+        }
+    }
+
+    fun approveAllPendingTransactions() {
+        val period = activePeriod.value ?: return
+        viewModelScope.launch {
+            val pending = pendingDetectedTransactions.value
+            pending.forEach { detected ->
+                val targetCategory = categories.value.firstOrNull {
+                    it.name.equals(detected.suggestedCategoryName, ignoreCase = true)
+                } ?: categories.value.firstOrNull {
+                    if (detected.type == "INCOME") it.type == "INCOME" else it.type == "EXPENSE"
+                }
+                val catId = targetCategory?.id ?: 1L
+
+                repository.insertTransaction(
+                    TransactionEntity(
+                        amount = detected.amount,
+                        type = detected.type,
+                        categoryId = catId,
+                        description = "${detected.counterparty} (${detected.sender})",
+                        date = detected.timestamp,
+                        periodId = period.id
+                    )
+                )
+                repository.markDetectedAsApproved(detected.id)
+            }
+        }
+    }
+
+    fun dismissDetectedTransaction(detected: DetectedTransactionEntity) {
+        viewModelScope.launch {
+            repository.markDetectedAsDismissed(detected.id)
+        }
+    }
+
+    var isScanningSms = MutableStateFlow(false)
+        private set
+
+    fun scanAndImportDeviceMessages(
+        context: Context,
+        onResult: (scanned: Int, imported: Int) -> Unit
+    ) {
+        viewModelScope.launch {
+            isScanningSms.value = true
+            try {
+                val scanResult = com.example.pesatrack.util.SmsInboxScanner.scanInbox(context)
+                var importedCount = 0
+                val period = activePeriod.value
+                val autoRecord = autoRecordEnabled.value
+
+                for (parsed in scanResult.transactions) {
+                    val refCode = parsed.referenceCode ?: "SMS_${(parsed.senderName + "_" + parsed.amount + "_" + parsed.timestamp / 60000).hashCode()}"
+
+                    // Deduplicate
+                    if (!repository.existsDetectedByReference(refCode)) {
+                        val targetCategory = categories.value.firstOrNull {
+                            it.name.equals(parsed.suggestedCategory, ignoreCase = true)
+                        } ?: categories.value.firstOrNull {
+                            if (parsed.type == "INCOME") it.type == "INCOME" else it.type == "EXPENSE"
+                        }
+                        val catId = targetCategory?.id ?: 1L
+
+                        if (autoRecord && period != null) {
+                            // Directly record to transactions
+                            repository.insertTransaction(
+                                TransactionEntity(
+                                    amount = parsed.amount,
+                                    type = parsed.type,
+                                    categoryId = catId,
+                                    description = "${parsed.counterparty} (${parsed.senderName})",
+                                    date = parsed.timestamp,
+                                    periodId = period.id
+                                )
+                            )
+                            repository.insertDetectedTransaction(
+                                DetectedTransactionEntity(
+                                    referenceCode = refCode,
+                                    sender = parsed.senderName,
+                                    rawMessage = parsed.rawMessage,
+                                    amount = parsed.amount,
+                                    currency = parsed.currency,
+                                    type = parsed.type,
+                                    suggestedCategoryName = targetCategory?.name ?: parsed.suggestedCategory,
+                                    counterparty = parsed.counterparty,
+                                    timestamp = parsed.timestamp,
+                                    status = DetectedTransactionEntity.STATUS_APPROVED
+                                )
+                            )
+                        } else {
+                            // Queue for user review
+                            repository.insertDetectedTransaction(
+                                DetectedTransactionEntity(
+                                    referenceCode = refCode,
+                                    sender = parsed.senderName,
+                                    rawMessage = parsed.rawMessage,
+                                    amount = parsed.amount,
+                                    currency = parsed.currency,
+                                    type = parsed.type,
+                                    suggestedCategoryName = targetCategory?.name ?: parsed.suggestedCategory,
+                                    counterparty = parsed.counterparty,
+                                    timestamp = parsed.timestamp,
+                                    status = DetectedTransactionEntity.STATUS_PENDING
+                                )
+                            )
+                        }
+                        importedCount++
+                    }
+                }
+                onResult(scanResult.totalScanned, importedCount)
+            } catch (e: Exception) {
+                onResult(0, 0)
+            } finally {
+                isScanningSms.value = false
+            }
+        }
+    }
+
+    fun parseAndProcessMessage(rawText: String): Boolean {
+        val parsed = com.example.pesatrack.util.TransactionParser.parse(rawText) ?: return false
+        viewModelScope.launch {
+            val refCode = parsed.referenceCode ?: "MANUAL_${(parsed.senderName + "_" + parsed.amount + "_" + System.currentTimeMillis()).hashCode()}"
+            repository.insertDetectedTransaction(
+                DetectedTransactionEntity(
+                    referenceCode = refCode,
+                    sender = parsed.senderName,
+                    rawMessage = parsed.rawMessage,
+                    amount = parsed.amount,
+                    currency = parsed.currency,
+                    type = parsed.type,
+                    suggestedCategoryName = parsed.suggestedCategory,
+                    counterparty = parsed.counterparty,
+                    timestamp = parsed.timestamp,
+                    status = DetectedTransactionEntity.STATUS_PENDING
+                )
+            )
+        }
+        return true
     }
 }

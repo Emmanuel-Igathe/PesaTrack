@@ -1,30 +1,34 @@
 package com.example.pesatrack.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.pesatrack.data.preferences.Currencies
+import com.example.pesatrack.ui.components.PesaTrackLogoIcon
 import com.example.pesatrack.ui.dialogs.CurrencyPickerDialog
 import com.example.pesatrack.ui.theme.AlertRed
 import com.example.pesatrack.ui.theme.EmeraldGreen
+import com.example.pesatrack.util.OtpManager
+import com.example.pesatrack.util.OtpPurpose
 import com.example.pesatrack.util.SecurityUtil
 import kotlinx.coroutines.launch
 
@@ -62,6 +66,101 @@ fun RegisterScreen(
         Currencies.getByCode(selectedCurrencyCode)
     }
 
+    // Collect list of unmet password requirements only
+    val unmetRequirements = remember(passwordValidation, password) {
+        if (password.isEmpty()) {
+            emptyList()
+        } else {
+            val list = mutableListOf<String>()
+            if (!passwordValidation.hasMinLength) list.add("At least 8 characters")
+            if (!passwordValidation.hasUppercase) list.add("At least one capital letter (A-Z)")
+            if (!passwordValidation.hasDigit) list.add("At least one number (0-9)")
+            if (!passwordValidation.hasSpecialChar) list.add("At least one special character (!@#\$%...)")
+            list
+        }
+    }
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    var verificationMode by remember { mutableStateOf<String?>(null) }
+    var isSubmitting by remember { mutableStateOf(false) }
+
+    if (verificationMode == "FIREBASE") {
+        FirebaseVerificationScreen(
+            email = email.trim(),
+            onVerifiedSuccess = {
+                onRegisterSuccess(
+                    fullName.trim(),
+                    phoneNumber.trim(),
+                    email.trim(),
+                    selectedCountry,
+                    password
+                )
+            },
+            onUseOtp = {
+                OtpManager.generateAndSendOtp(
+                    context = context,
+                    target = email.trim(),
+                    purpose = OtpPurpose.SIGN_UP_VERIFICATION,
+                    isEmail = true
+                )
+                verificationMode = "OTP"
+            },
+            onSkip = {
+                onRegisterSuccess(
+                    fullName.trim(),
+                    phoneNumber.trim(),
+                    email.trim(),
+                    selectedCountry,
+                    password
+                )
+            },
+            onBack = {
+                verificationMode = null
+            }
+        )
+        return
+    }
+
+    if (verificationMode == "OTP") {
+        OtpVerificationScreen(
+            destination = email.trim(),
+            isEmail = true,
+            title = "Verify Email Address",
+            onVerify = { enteredOtp ->
+                val isValid = OtpManager.verifyOtp(
+                    target = email.trim(),
+                    purpose = OtpPurpose.SIGN_UP_VERIFICATION,
+                    inputCode = enteredOtp
+                )
+                if (isValid) {
+                    onRegisterSuccess(
+                        fullName.trim(),
+                        phoneNumber.trim(),
+                        email.trim(),
+                        selectedCountry,
+                        password
+                    )
+                    true
+                } else {
+                    false
+                }
+            },
+            onResendOtp = {
+                OtpManager.generateAndSendOtp(
+                    context = context,
+                    target = email.trim(),
+                    purpose = OtpPurpose.SIGN_UP_VERIFICATION,
+                    isEmail = true
+                )
+            },
+            onBack = {
+                verificationMode = null
+            }
+        )
+        return
+    }
+
     Scaffold { innerPadding ->
         Column(
             modifier = Modifier
@@ -72,36 +171,25 @@ fun RegisterScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // App Logo / Icon Header
-            Surface(
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(CircleShape),
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.AccountBalanceWallet,
-                        contentDescription = "Logo",
-                        modifier = Modifier.size(40.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
+            // App Brand Logo
+            PesaTrackLogoIcon(
+                size = 72.dp,
+                hasGlow = true
+            )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "Welcome to PesaTrack",
-                style = MaterialTheme.typography.headlineMedium,
+                text = "Create PesaTrack Account",
+                style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onBackground
             )
 
             Text(
-                text = "Set up your offline profile to secure your finances",
+                text = "Set up your secure offline profile to manage personal finances",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -118,7 +206,7 @@ fun RegisterScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Mobile Number
             OutlinedTextField(
@@ -131,7 +219,7 @@ fun RegisterScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Email Address
             OutlinedTextField(
@@ -144,7 +232,7 @@ fun RegisterScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Country & Currency Selector
             OutlinedTextField(
@@ -152,6 +240,7 @@ fun RegisterScreen(
                 onValueChange = {},
                 readOnly = true,
                 label = { Text("Country & Default Currency") },
+                leadingIcon = { Icon(Icons.Default.Public, contentDescription = null) },
                 trailingIcon = {
                     Icon(
                         Icons.Default.ArrowDropDown,
@@ -164,7 +253,7 @@ fun RegisterScreen(
                     .clickable { showCountryDialog = true }
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Password Field
             OutlinedTextField(
@@ -173,7 +262,7 @@ fun RegisterScreen(
                     password = it
                     generalError = null
                 },
-                label = { Text("Create Strong Password") },
+                label = { Text("Create Password") },
                 leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
                 trailingIcon = {
                     IconButton(onClick = { passwordVisible = !passwordVisible }) {
@@ -189,31 +278,83 @@ fun RegisterScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Live Password Requirements Checklist
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
-                shape = RoundedCornerShape(12.dp)
+            // Password Requirements Checklist - ONLY displays unmet requirements
+            AnimatedVisibility(
+                visible = unmetRequirements.isNotEmpty(),
+                enter = fadeIn(),
+                exit = fadeOut()
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = "Password Requirements:",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    PasswordCriterionItem("At least 8 characters", passwordValidation.hasMinLength)
-                    PasswordCriterionItem("At least one capital letter (A-Z)", passwordValidation.hasUppercase)
-                    PasswordCriterionItem("At least one number (0-9)", passwordValidation.hasDigit)
-                    PasswordCriterionItem("At least one special character (!@#$%...)", passwordValidation.hasSpecialChar)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                ) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "Remaining Password Requirements:",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            unmetRequirements.forEach { rule ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(vertical = 2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Cancel,
+                                        contentDescription = null,
+                                        tint = AlertRed,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = rule,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            // Green badge when password is fully valid
+            AnimatedVisibility(
+                visible = password.isNotEmpty() && passwordValidation.isValid,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, start = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = EmeraldGreen,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Strong password criteria satisfied",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EmeraldGreen,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Confirm Password Field
             OutlinedTextField(
@@ -251,7 +392,8 @@ fun RegisterScreen(
             }
 
             // General error
-            generalError?.let { err ->
+            val err = generalError
+            if (err != null) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = err,
@@ -260,34 +402,62 @@ fun RegisterScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // Submit Button
+            // Submit Button -> Dispatches Firebase Verification Email or fallback OTP
             Button(
                 onClick = {
                     if (isFormValid) {
-                        onRegisterSuccess(
-                            fullName.trim(),
-                            phoneNumber.trim(),
-                            email.trim(),
-                            selectedCountry,
-                            password
-                        )
+                        generalError = null
+                        coroutineScope.launch {
+                            isSubmitting = true
+                            val result = com.example.pesatrack.util.FirebaseAuthHelper.sendVerificationLink(
+                                email = email.trim(),
+                                password = password
+                            )
+                            isSubmitting = false
+                            if (result.isSuccess) {
+                                verificationMode = "FIREBASE"
+                            } else {
+                                // If Firebase link verification fails or is unavailable, fallback smoothly to OTP
+                                OtpManager.generateAndSendOtp(
+                                    context = context,
+                                    target = email.trim(),
+                                    purpose = OtpPurpose.SIGN_UP_VERIFICATION,
+                                    isEmail = true
+                                )
+                                verificationMode = "OTP"
+                            }
+                        }
                     } else {
                         generalError = "Please satisfy all password rules and fill required fields."
                     }
                 },
-                enabled = isFormValid,
+                enabled = isFormValid && !isSubmitting,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
-                Text(
-                    text = "Create Account & Start Tracking",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                if (isSubmitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp),
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = "Send Verification Email",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(20.dp))
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -302,6 +472,8 @@ fun RegisterScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 TextButton(onClick = onNavigateToLogin) {
+                    Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "Sign In",
                         fontWeight = FontWeight.Bold,
@@ -310,7 +482,7 @@ fun RegisterScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(28.dp))
         }
     }
 
@@ -327,23 +499,3 @@ fun RegisterScreen(
     }
 }
 
-@Composable
-fun PasswordCriterionItem(text: String, isMet: Boolean) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(vertical = 2.dp)
-    ) {
-        Icon(
-            imageVector = if (isMet) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-            contentDescription = null,
-            tint = if (isMet) EmeraldGreen else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (isMet) EmeraldGreen else MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}

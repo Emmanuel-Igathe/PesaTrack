@@ -11,6 +11,7 @@ class FinanceRepository(
     private val budgetPeriodDao: BudgetPeriodDao,
     private val financialGoalDao: FinancialGoalDao,
     private val recurringExpenseDao: RecurringExpenseDao,
+    private val detectedTransactionDao: DetectedTransactionDao,
     val userPreferences: UserPreferencesManager
 ) {
     // Transactions
@@ -95,4 +96,33 @@ class FinanceRepository(
 
     suspend fun deleteRecurringExpense(expense: RecurringExpenseEntity) =
         recurringExpenseDao.delete(expense)
+
+    // Detected Transactions from Notifications/SMS
+    fun getPendingDetectedTransactions(): Flow<List<DetectedTransactionEntity>> =
+        detectedTransactionDao.getPendingTransactions()
+
+    fun getPendingDetectedCount(): Flow<Int> =
+        detectedTransactionDao.getPendingCount()
+
+    fun getAllDetectedTransactions(): Flow<List<DetectedTransactionEntity>> =
+        detectedTransactionDao.getAllDetectedTransactions()
+
+    suspend fun insertDetectedTransaction(detected: DetectedTransactionEntity): Long =
+        detectedTransactionDao.insert(detected)
+
+    suspend fun markDetectedAsApproved(id: Long) =
+        detectedTransactionDao.markAsApproved(id)
+
+    suspend fun markDetectedAsDismissed(id: Long) =
+        detectedTransactionDao.markAsDismissed(id)
+
+    suspend fun clearDismissedDetected() =
+        detectedTransactionDao.clearDismissed()
+
+    suspend fun existsDetectedByReference(code: String): Boolean =
+        detectedTransactionDao.existsByReference(code)
+
+    suspend fun getDetectedByReference(code: String): DetectedTransactionEntity? =
+        detectedTransactionDao.getByReferenceCode(code)
 }
+

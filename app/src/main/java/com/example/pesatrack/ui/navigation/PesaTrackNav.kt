@@ -3,6 +3,7 @@ package com.example.pesatrack.ui.navigation
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,9 +19,10 @@ import com.example.pesatrack.ui.viewmodel.MainViewModel
 
 sealed class Screen(val route: String, val title: String, val icon: ImageVector) {
     object Dashboard : Screen("dashboard", "Home", Icons.Default.Home)
-    object Transactions : Screen("transactions", "History", Icons.Default.ReceiptLong)
+    object Transactions : Screen("transactions", "History", Icons.AutoMirrored.Filled.ReceiptLong)
     object Goals : Screen("goals", "Goals", Icons.Default.Stars)
     object Reports : Screen("reports", "Reports", Icons.Default.BarChart)
+    object Advisor : Screen("advisor", "Advisor", Icons.Default.AutoAwesome)
     object Customization : Screen("customization", "Budget", Icons.Default.Tune)
 }
 
@@ -30,43 +32,75 @@ fun RootNavigation(viewModel: MainViewModel) {
     val isLoggedIn by viewModel.isLoggedIn.collectAsState()
     val userProfile by viewModel.userProfile.collectAsState()
 
-    var showRegisterManual by remember { mutableStateOf(false) }
+    var showSplash by remember { mutableStateOf(true) }
+    var currentAuthView by remember(isRegistered) {
+        mutableStateOf(if (isRegistered) "LOGIN" else "REGISTER")
+    }
 
-    Crossfade(targetState = Triple(isRegistered, isLoggedIn, showRegisterManual), label = "AuthNavigation") { (registered, loggedIn, manualRegister) ->
+    Crossfade(
+        targetState = Quadruple(showSplash, isRegistered, isLoggedIn, currentAuthView),
+        label = "AuthNavigation"
+    ) { (splash, registered, loggedIn, authView) ->
         when {
-            // First time user or explicit register switch
-            !registered || manualRegister -> {
+            // 1. Initial Splash Screen
+            splash -> {
+                SplashScreen(
+                    onSplashFinished = {
+                        showSplash = false
+                    }
+                )
+            }
+            // 2. Fully authenticated -> Main App Screens
+            registered && loggedIn -> {
+                PesaTrackAppScreen(viewModel = viewModel)
+            }
+            // 3. Forgot Password Screen
+            authView == "FORGOT_PASSWORD" -> {
+                ForgotPasswordScreen(
+                    registeredEmail = userProfile.email,
+                    registeredPhone = userProfile.phoneNumber,
+                    onPasswordResetSuccess = { newPass ->
+                        viewModel.resetPassword(newPass)
+                        currentAuthView = "LOGIN"
+                    },
+                    onBackToLogin = {
+                        currentAuthView = "LOGIN"
+                    }
+                )
+            }
+            // 4. User selected Register / Not yet registered
+            authView == "REGISTER" -> {
                 RegisterScreen(
                     onRegisterSuccess = { name, phone, email, country, pass ->
                         viewModel.register(name, phone, email, country, pass)
-                        showRegisterManual = false
                     },
                     onNavigateToLogin = {
-                        if (registered) {
-                            showRegisterManual = false
-                        }
+                        currentAuthView = "LOGIN"
                     }
                 )
             }
-            // Registered but locked / logged out
-            !loggedIn -> {
+            // 5. User selected Login / Registered but locked
+            else -> {
                 LoginScreen(
-                    userName = userProfile.fullName,
-                    onLogin = { pass ->
-                        viewModel.login(pass)
+                    registeredUsername = userProfile.fullName,
+                    registeredEmail = userProfile.email,
+                    onLogin = { identifier, pass ->
+                        viewModel.login(identifier, pass)
                     },
                     onNavigateToRegister = {
-                        showRegisterManual = true
+                        currentAuthView = "REGISTER"
+                    },
+                    onNavigateToForgotPassword = {
+                        currentAuthView = "FORGOT_PASSWORD"
                     }
                 )
-            }
-            // Fully authenticated
-            else -> {
-                PesaTrackAppScreen(viewModel = viewModel)
             }
         }
     }
 }
+
+data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
 
 @Composable
 fun PesaTrackAppScreen(viewModel: MainViewModel) {
@@ -79,6 +113,7 @@ fun PesaTrackAppScreen(viewModel: MainViewModel) {
         Screen.Transactions,
         Screen.Goals,
         Screen.Reports,
+        Screen.Advisor,
         Screen.Customization
     )
 
@@ -134,6 +169,17 @@ fun PesaTrackAppScreen(viewModel: MainViewModel) {
             }
             composable(Screen.Customization.route) {
                 BudgetCustomizationScreen(viewModel = viewModel)
+            }
+            composable(Screen.Advisor.route) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val app = context.applicationContext as com.example.pesatrack.PesaTrackApp
+                val chatViewModel = remember {
+                    com.example.pesatrack.viewmodel.ChatViewModel(
+                        repository = app.repository,
+                        currencySymbol = "KES"
+                    )
+                }
+                ChatScreen(viewModel = chatViewModel)
             }
         }
     }

@@ -17,6 +17,7 @@ class PesaTrackApp : Application() {
     companion object {
         const val CHANNEL_BUDGET_ALERTS = "pesatrack_budget_alerts"
         const val CHANNEL_GOAL_REMINDERS = "pesatrack_goal_reminders"
+        const val CHANNEL_TRANSACTION_DETECTED = "pesatrack_transaction_detected"
         lateinit var instance: PesaTrackApp
             private set
     }
@@ -30,6 +31,7 @@ class PesaTrackApp : Application() {
             budgetPeriodDao = database.budgetPeriodDao(),
             financialGoalDao = database.financialGoalDao(),
             recurringExpenseDao = database.recurringExpenseDao(),
+            detectedTransactionDao = database.detectedTransactionDao(),
             userPreferences = userPreferences
         )
     }
@@ -61,7 +63,15 @@ class PesaTrackApp : Application() {
                 description = "Reminders about your active purchase and financial goals."
             }
 
-            notificationManager.createNotificationChannels(listOf(budgetChannel, goalChannel))
+            val transactionChannel = NotificationChannel(
+                CHANNEL_TRANSACTION_DETECTED,
+                "Transaction Detection",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Alerts when transactions are detected from notifications or messaging apps."
+            }
+
+            notificationManager.createNotificationChannels(listOf(budgetChannel, goalChannel, transactionChannel))
         }
     }
 
