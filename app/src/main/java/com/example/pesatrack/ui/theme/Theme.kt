@@ -5,7 +5,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+
+enum class AppThemeMode(val code: String, val label: String) {
+    SYSTEM("SYSTEM", "Default"),
+    LIGHT("LIGHT", "Light"),
+    DARK("DARK", "Dark");
+
+    companion object {
+        fun fromCode(code: String): AppThemeMode =
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: SYSTEM
+    }
+}
 
 private val DarkColorScheme = darkColorScheme(
     primary = EmeraldGreen,
@@ -47,14 +59,21 @@ private val LightColorScheme = lightColorScheme(
 
 @Composable
 fun PesaTrackTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    fontChoice: AppFontChoice = AppFontChoice.DEFAULT,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val isDark = when (themeMode) {
+        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.DARK -> true
+    }
+    val colorScheme = if (isDark) DarkColorScheme else LightColorScheme
+    val appTypography = remember(fontChoice) { buildAppTypography(fontChoice) }
 
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = Typography,
+        typography = appTypography,
         content = content
     )
 }

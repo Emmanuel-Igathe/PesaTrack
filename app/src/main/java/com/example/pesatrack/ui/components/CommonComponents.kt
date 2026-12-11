@@ -115,7 +115,33 @@ fun StatCard(
     }
 }
 
-fun getCategoryIcon(name: String): ImageVector {
+fun getCategoryIcon(name: String, iconKey: String = ""): ImageVector {
+    when (iconKey.lowercase()) {
+        "home" -> return Icons.Default.Home
+        "restaurant" -> return Icons.Default.Restaurant
+        "directions_bus" -> return Icons.Default.DirectionsBus
+        "bolt" -> return Icons.Default.Bolt
+        "water_drop" -> return Icons.Default.WaterDrop
+        "payments" -> return Icons.Default.Payments
+        "savings" -> return Icons.Default.Savings
+        "smartphone" -> return Icons.Default.Smartphone
+        "laptop" -> return Icons.Default.Laptop
+        "wifi" -> return Icons.Default.Wifi
+        "work" -> return Icons.Default.Work
+        "storefront" -> return Icons.Default.Storefront
+        "card_giftcard" -> return Icons.Default.CardGiftcard
+        "school" -> return Icons.Default.School
+        "local_hospital" -> return Icons.Default.LocalHospital
+        "movie" -> return Icons.Default.Movie
+        "checkroom" -> return Icons.Default.Checkroom
+        "shopping_bag" -> return Icons.Default.ShoppingBag
+        "fitness_center" -> return Icons.Default.FitnessCenter
+        "flight" -> return Icons.Default.Flight
+        "pets" -> return Icons.Default.Pets
+        "subscriptions" -> return Icons.Default.Subscriptions
+        "account_balance" -> return Icons.Default.AccountBalance
+    }
+
     val lower = name.lowercase()
     return when {
         lower.contains("rent") || lower.contains("house") -> Icons.Default.Home
@@ -124,10 +150,58 @@ fun getCategoryIcon(name: String): ImageVector {
         lower.contains("electri") || lower.contains("power") -> Icons.Default.Bolt
         lower.contains("water") -> Icons.Default.WaterDrop
         lower.contains("pocket") || lower.contains("salary") || lower.contains("income") -> Icons.Default.Payments
-        lower.contains("saving") -> Icons.Default.Savings
+        lower.contains("saving") || lower.contains("mmf") || lower.contains("sacco") -> Icons.Default.Savings
         lower.contains("phone") || lower.contains("airtime") -> Icons.Default.Smartphone
         lower.contains("laptop") || lower.contains("tech") -> Icons.Default.Laptop
         lower.contains("wifi") || lower.contains("internet") -> Icons.Default.Wifi
+        lower.contains("gym") || lower.contains("fit") -> Icons.Default.FitnessCenter
+        lower.contains("shop") -> Icons.Default.ShoppingBag
+        lower.contains("travel") || lower.contains("flight") -> Icons.Default.Flight
+        lower.contains("health") || lower.contains("med") -> Icons.Default.LocalHospital
         else -> Icons.Default.Category
+    }
+}
+
+data class CategoryIconOption(
+    val key: String,
+    val label: String,
+    val icon: ImageVector
+)
+
+val categoryIconOptions = listOf(
+    CategoryIconOption("category", "General", Icons.Default.Category),
+    CategoryIconOption("restaurant", "Food", Icons.Default.Restaurant),
+    CategoryIconOption("shopping_bag", "Shopping", Icons.Default.ShoppingBag),
+    CategoryIconOption("home", "Housing", Icons.Default.Home),
+    CategoryIconOption("directions_bus", "Transport", Icons.Default.DirectionsBus),
+    CategoryIconOption("bolt", "Bills", Icons.Default.Bolt),
+    CategoryIconOption("payments", "Income", Icons.Default.Payments),
+    CategoryIconOption("savings", "Savings", Icons.Default.Savings),
+    CategoryIconOption("account_balance", "Bank/MMF", Icons.Default.AccountBalance),
+    CategoryIconOption("work", "Side Hustle", Icons.Default.Work),
+    CategoryIconOption("school", "Education", Icons.Default.School),
+    CategoryIconOption("local_hospital", "Health", Icons.Default.LocalHospital),
+    CategoryIconOption("fitness_center", "Fitness", Icons.Default.FitnessCenter),
+    CategoryIconOption("subscriptions", "Subs", Icons.Default.Subscriptions),
+    CategoryIconOption("flight", "Travel", Icons.Default.Flight),
+    CategoryIconOption("card_giftcard", "Gift", Icons.Default.CardGiftcard)
+)
+
+val categoryColorHexOptions = listOf(
+    "#10B981", // Emerald
+    "#3B82F6", // Blue
+    "#8B5CF6", // Purple
+    "#EF4444", // Red
+    "#F59E0B", // Amber
+    "#EC4899", // Pink
+    "#06B6D4", // Cyan
+    "#6366F1"  // Indigo
+)
+
+fun parseCategoryColor(colorHex: String, fallback: Color = EmeraldGreen): Color {
+    return try {
+        Color(android.graphics.Color.parseColor(colorHex))
+    } catch (_: Exception) {
+        fallback
     }
 }

@@ -9,7 +9,9 @@ import androidx.work.*
 import com.example.pesatrack.data.local.database.AppDatabase
 import com.example.pesatrack.data.preferences.UserPreferencesManager
 import com.example.pesatrack.data.repository.FinanceRepository
+import com.example.pesatrack.util.VoiceReaderHelper
 import com.example.pesatrack.workers.GoalReminderWorker
+import com.example.pesatrack.workers.MonthlyAuditWorker
 import java.util.concurrent.TimeUnit
 
 class PesaTrackApp : Application() {
@@ -24,6 +26,7 @@ class PesaTrackApp : Application() {
 
     val database: AppDatabase by lazy { AppDatabase.getInstance(this) }
     val userPreferences: UserPreferencesManager by lazy { UserPreferencesManager(this) }
+    val voiceReader: VoiceReaderHelper by lazy { VoiceReaderHelper(this) }
     val repository: FinanceRepository by lazy {
         FinanceRepository(
             transactionDao = database.transactionDao(),
@@ -41,6 +44,7 @@ class PesaTrackApp : Application() {
         instance = this
         createNotificationChannels()
         setupGoalReminderWorker()
+        MonthlyAuditWorker.schedule(this)
     }
 
     private fun createNotificationChannels() {

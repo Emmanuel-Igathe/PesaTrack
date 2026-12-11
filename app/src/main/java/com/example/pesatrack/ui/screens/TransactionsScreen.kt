@@ -555,6 +555,9 @@ fun TransactionsScreen(viewModel: MainViewModel) {
             initialType = if (selectedFilter in listOf("EXPENSE", "INCOME", "SAVINGS")) selectedFilter else "EXPENSE",
             categories = categories,
             currencySymbol = currencyInfo.symbol,
+            onCreateCategory = { name, type, icon, colorHex, monthlyBudget, onCreated ->
+                viewModel.addCategory(name, type, icon, colorHex, monthlyBudget, onCreated)
+            },
             onDismiss = { showAddDialog = false },
             onConfirm = { amount, type, categoryId, desc ->
                 viewModel.addTransaction(amount, type, categoryId, desc)

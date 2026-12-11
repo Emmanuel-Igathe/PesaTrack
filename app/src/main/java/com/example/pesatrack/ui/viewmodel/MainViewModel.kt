@@ -7,8 +7,14 @@ import androidx.lifecycle.viewModelScope
 import com.example.pesatrack.data.local.entity.*
 import com.example.pesatrack.data.preferences.Currencies
 import com.example.pesatrack.data.preferences.CurrencyInfo
+import com.example.pesatrack.data.preferences.MmfSavingsPlan
 import com.example.pesatrack.data.repository.FinanceRepository
+import com.example.pesatrack.ui.theme.AppFontChoice
+import com.example.pesatrack.ui.theme.AppThemeMode
+import com.example.pesatrack.util.AppLanguage
+import com.example.pesatrack.util.AppLanguages
 import com.example.pesatrack.util.BudgetNotificationHelper
+import com.example.pesatrack.util.CurrencyExchangeHelper
 import com.example.pesatrack.util.ReportExporter
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -79,6 +85,136 @@ class MainViewModel(
 
     val pendingDetectedCount: StateFlow<Int> = repository.getPendingDetectedCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    // FX Converter State (cached + live)
+    val fxRates: StateFlow<Map<String, Double>> = repository.userPreferences.fxCacheFlow
+        .map { (rawJson, _) -> CurrencyExchangeHelper.parseCachedRates(rawJson) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CurrencyExchangeHelper.defaultUsdRates)
+
+    val fxUpdatedAt: StateFlow<Long> = repository.userPreferences.fxCacheFlow
+        .map { (_, updatedAt) -> updatedAt }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
+
+    private val _fxIsRefreshing = MutableStateFlow(false)
+    val fxIsRefreshing: StateFlow<Boolean> = _fxIsRefreshing.asStateFlow()
+
+    private val _fxStatusMessage = MutableStateFlow<String?>(null)
+    val fxStatusMessage: StateFlow<String?> = _fxStatusMessage.asStateFlow()
+
+    fun refreshFxRates() {
+        viewModelScope.launch {
+            _fxIsRefreshing.value = true
+            _fxStatusMessage.value = null
+            val result = CurrencyExchangeHelper.fetchLiveRates()
+            _fxIsRefreshing.value = false
+            if (result.isSuccess) {
+                val (_, compactJson) = result.getOrThrow()
+                repository.userPreferences.saveFxCache(compactJson, System.currentTimeMillis())
+                _fxStatusMessage.value = "Live FX rates updated"
+            } else {
+                _fxStatusMessage.value = "Offline mode: using saved rates"
+            }
+        }
+    }
+
+    // MMF & Savings Growth Plan
+    val mmfPlan: StateFlow<MmfSavingsPlan> = repository.userPreferences.mmfPlanFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MmfSavingsPlan())
+
+    fun saveMmfPlan(plan: MmfSavingsPlan) {
+        viewModelScope.launch {
+            repository.userPreferences.saveMmfPlan(plan)
+        }
+    }
+
+    // Language & Voice Reader Accessibility
+    private val voiceReader
+        get() = (appContext.applicationContext as? com.example.pesatrack.PesaTrackApp)?.voiceReader
+            ?: com.example.pesatrack.PesaTrackApp.instance.voiceReader
+
+    val appLanguageCode: StateFlow<String> = repository.userPreferences.appLanguageFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "en")
+
+    val appLanguage: StateFlow<AppLanguage> = appLanguageCode
+        .map { AppLanguages.getByCode(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppLanguages.list[0])
+
+    val voiceReaderEnabled: StateFlow<Boolean> = repository.userPreferences.voiceReaderEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    val autoReadBotEnabled: StateFlow<Boolean> = repository.userPreferences.autoReadBotEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val voiceSpeechRate: StateFlow<Float> = repository.userPreferences.voiceSpeechRateFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 1.0f)
+
+    val isVoiceSpeaking: StateFlow<Boolean> = voiceReader.isSpeaking
+    val voiceWarning: StateFlow<String?> = voiceReader.languageStatusWarning
+
+    fun setAppLanguage(code: String) {
+        viewModelScope.launch {
+            repository.userPreferences.setAppLanguage(code)
+            voiceReader.stop()
+        }
+    }
+
+    fun setVoiceReaderEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.userPreferences.setVoiceReaderEnabled(enabled)
+            if (!enabled) voiceReader.stop()
+        }
+    }
+
+    fun setAutoReadBotEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.userPreferences.setAutoReadBotEnabled(enabled)
+        }
+    }
+
+    fun setVoiceSpeechRate(rate: Float) {
+        viewModelScope.launch {
+            repository.userPreferences.setVoiceSpeechRate(rate)
+        }
+    }
+
+    fun speakText(text: String) {
+        if (!voiceReaderEnabled.value) return
+        voiceReader.speak(text, appLanguageCode.value, voiceSpeechRate.value)
+    }
+
+    fun stopSpeaking() {
+        voiceReader.stop()
+    }
+
+    fun openTtsInstallSettings(context: Context) {
+        voiceReader.openTtsSettings(context)
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        voiceReader.stop()
+    }
+
+    // Appearance: Theme Mode & Font Choice
+    val themeMode: StateFlow<AppThemeMode> = repository.userPreferences.themeModeFlow
+        .map { AppThemeMode.fromCode(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppThemeMode.SYSTEM)
+
+    val fontChoice: StateFlow<AppFontChoice> = repository.userPreferences.fontChoiceFlow
+        .map { AppFontChoice.fromCode(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppFontChoice.DEFAULT)
+
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch {
+            repository.userPreferences.setThemeMode(mode.code)
+        }
+    }
+
+    fun setFontChoice(font: AppFontChoice) {
+        viewModelScope.launch {
+            repository.userPreferences.setFontChoice(font.code)
+        }
+    }
 
     fun register(
         fullName: String,
@@ -407,6 +543,51 @@ class MainViewModel(
     fun deleteGoal(goal: FinancialGoalEntity) {
         viewModelScope.launch {
             repository.deleteGoal(goal)
+        }
+    }
+
+    // Custom Categories Management
+    fun addCategory(
+        name: String,
+        type: String,
+        icon: String = "category",
+        colorHex: String = "#10B981",
+        monthlyBudget: Double = 0.0,
+        onCreated: ((CategoryEntity) -> Unit)? = null
+    ) {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) return
+        viewModelScope.launch {
+            val existing = categories.value.firstOrNull {
+                it.name.equals(cleanName, ignoreCase = true) && it.type.equals(type, ignoreCase = true)
+            }
+            if (existing != null) {
+                onCreated?.invoke(existing)
+                return@launch
+            }
+            val newEntity = CategoryEntity(
+                name = cleanName,
+                icon = icon,
+                colorHex = colorHex,
+                type = type,
+                isCustom = true,
+                monthlyBudget = monthlyBudget.coerceAtLeast(0.0)
+            )
+            val newId = repository.insertCategory(newEntity)
+            onCreated?.invoke(newEntity.copy(id = newId))
+        }
+    }
+
+    fun updateCategory(category: CategoryEntity) {
+        viewModelScope.launch {
+            repository.updateCategory(category.copy(name = category.name.trim()))
+        }
+    }
+
+    fun deleteCategory(category: CategoryEntity) {
+        if (!category.isCustom) return
+        viewModelScope.launch {
+            repository.deleteCategory(category)
         }
     }
 

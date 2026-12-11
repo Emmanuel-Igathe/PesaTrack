@@ -9,9 +9,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,6 +31,9 @@ import com.example.pesatrack.ui.theme.AlertRed
 import com.example.pesatrack.ui.theme.EmeraldGreen
 import com.example.pesatrack.ui.theme.IncomeBlue
 import com.example.pesatrack.ui.viewmodel.MainViewModel
+import com.example.pesatrack.util.AppTranslations
+import com.example.pesatrack.util.LocalAppLanguage
+import com.example.pesatrack.util.LocalAppStrings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,6 +43,10 @@ fun ReportsScreen(viewModel: MainViewModel) {
     val period by viewModel.activePeriod.collectAsState()
     val transactions by viewModel.activePeriodTransactions.collectAsState()
     val categories by viewModel.categories.collectAsState()
+    val voiceReaderEnabled by viewModel.voiceReaderEnabled.collectAsState()
+    val isVoiceSpeaking by viewModel.isVoiceSpeaking.collectAsState()
+    val strings = LocalAppStrings.current
+    val appLanguage = LocalAppLanguage.current
 
     var selectedPeriodFilter by remember { mutableStateOf("PAST_MONTH") } // PAST_MONTH, CURRENT, PAST_2_MONTHS, PAST_3_MONTHS, ALL
 
@@ -70,8 +79,31 @@ fun ReportsScreen(viewModel: MainViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Financial Reports & Analytics", fontWeight = FontWeight.Bold) },
+                title = { Text(strings.reportsTitle, fontWeight = FontWeight.Bold) },
                 actions = {
+                    if (voiceReaderEnabled) {
+                        IconButton(onClick = {
+                            if (isVoiceSpeaking) {
+                                viewModel.stopSpeaking()
+                            } else {
+                                val speech = AppTranslations.buildReportSummarySpeech(
+                                    languageCode = appLanguage.code,
+                                    currencyName = currencyInfo.name,
+                                    totalIncome = totalIncome,
+                                    totalExpense = totalExpense,
+                                    netSavings = netSavings,
+                                    savingsRate = savingsRate
+                                )
+                                viewModel.speakText(speech)
+                            }
+                        }) {
+                            Icon(
+                                imageVector = if (isVoiceSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = if (isVoiceSpeaking) strings.stopReading else strings.readAloud,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     IconButton(onClick = {
                         val goals = viewModel.activeGoals.value
                         val breakdown = expensesByCategory.map { (catId, amt) ->
@@ -85,7 +117,7 @@ fun ReportsScreen(viewModel: MainViewModel) {
                             netSavings = netSavings,
                             savingsRate = savingsRate,
                             categoryBreakdown = breakdown,
-                            goalsProgress = goals.map { Triple(it.title, it.currentAmount, it.targetAmount) }
+                            goalsProgress = goals.map { Triple(it.title, it.savedAmount, it.targetAmount) }
                         )
                         val pdfFile = com.example.pesatrack.util.PdfReportGenerator.generateMonthlyReportPdf(context, reportData)
                         if (pdfFile != null) {
@@ -119,27 +151,27 @@ fun ReportsScreen(viewModel: MainViewModel) {
                     FilterChip(
                         selected = selectedPeriodFilter == "PAST_MONTH",
                         onClick = { selectedPeriodFilter = "PAST_MONTH" },
-                        label = { Text("Past Month") }
+                        label = { Text(strings.pastMonth) }
                     )
                     FilterChip(
                         selected = selectedPeriodFilter == "CURRENT",
                         onClick = { selectedPeriodFilter = "CURRENT" },
-                        label = { Text("Current Period") }
+                        label = { Text(strings.currentPeriod) }
                     )
                     FilterChip(
                         selected = selectedPeriodFilter == "PAST_2_MONTHS",
                         onClick = { selectedPeriodFilter = "PAST_2_MONTHS" },
-                        label = { Text("Past 2 Mo") }
+                        label = { Text(strings.pastTwoMonths) }
                     )
                     FilterChip(
                         selected = selectedPeriodFilter == "PAST_3_MONTHS",
                         onClick = { selectedPeriodFilter = "PAST_3_MONTHS" },
-                        label = { Text("Past 3 Mo") }
+                        label = { Text(strings.pastThreeMonths) }
                     )
                     FilterChip(
                         selected = selectedPeriodFilter == "ALL",
                         onClick = { selectedPeriodFilter = "ALL" },
-                        label = { Text("All Time") }
+                        label = { Text(strings.allTime) }
                     )
                 }
             }

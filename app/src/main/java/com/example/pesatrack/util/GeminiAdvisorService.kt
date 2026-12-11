@@ -1,10 +1,15 @@
 package com.example.pesatrack.util
 
 import android.util.Log
-import com.google.ai.client.generativeai.GenerativeModel
-import com.google.ai.client.generativeai.type.content
+import com.example.pesatrack.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.net.UnknownHostException
 
 /**
  * Service to communicate with Google Gemini AI for personalized financial coaching.
@@ -12,7 +17,11 @@ import kotlinx.coroutines.withContext
 object GeminiAdvisorService {
 
     private const val TAG = "GeminiAdvisorService"
-    private const val API_KEY = "AQ.Ab8RN6LahF-2GVaw9-cyzMU-iJXnwNrVW3rUNtcX_tJ6IuCrMQ"
+    private val MODEL_FALLBACK_ORDER = listOf(
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-2.0-flash-lite"
+    )
 
     private const val SYSTEM_INSTRUCTION = """
 You are "PesaBot", an empathetic, highly knowledgeable personal financial coach and advisor integrated directly inside the PesaTrack app.
@@ -203,44 +212,202 @@ COMMUNICATION STYLE:
 - Never give reckless speculative gambling or crypto advice. Prioritize disciplined, proven wealth-building habits.
 """
 
-    private val generativeModel by lazy {
-        GenerativeModel(
-            modelName = "gemini-1.5-flash",
-            apiKey = API_KEY,
-            systemInstruction = content { text(SYSTEM_INSTRUCTION) }
-        )
+    fun resolveApiKey(overrideKey: String = ""): String {
+        return overrideKey.trim().ifBlank { BuildConfig.GEMINI_API_KEY.trim() }
     }
 
     /**
-     * Sends a chat prompt along with the user's real-time financial context.
+     * Sends a chat prompt along with conversation history and the user's real-time financial context.
      */
     suspend fun getAdvice(
         userMessage: String,
         financialContext: String,
-        conversationHistory: List<Pair<String, Boolean>> // Pair(text, isUser)
+        conversationHistory: List<Pair<String, Boolean>>, // Pair(text, isUser)
+        responseLanguage: String = "English",
+        customApiKey: String = ""
     ): Result<String> = withContext(Dispatchers.IO) {
-        try {
-            val promptBuilder = StringBuilder()
-            promptBuilder.append("### CURRENT USER FINANCIAL SNAPSHOT:\n")
-            promptBuilder.append(financialContext)
-            promptBuilder.append("\n\n### USER QUESTION / MESSAGE:\n")
-            promptBuilder.append(userMessage)
+        val apiKey = resolveApiKey(customApiKey)
+        if (apiKey.isBlank()) {
+            return@withContext Result.failure(
+                Exception("No Gemini API key configured. Tap the Key icon (🔑) at the top to paste your Google AI Studio key (AIza...).")
+            )
+        }
 
-            val response = generativeModel.generateContent(promptBuilder.toString())
-            val replyText = response.text ?: "I couldn't generate a response at this moment. Please try again!"
-            Result.success(replyText)
-        } catch (e: Exception) {
-            Log.e(TAG, "Gemini API error: ${e.message}", e)
-            val errorMsg = when {
-                e.message?.contains("API_KEY_INVALID", ignoreCase = true) == true ->
-                    "Invalid API key. Please check your Google AI Studio configuration."
-                e.message?.contains("RESOURCE_EXHAUSTED", ignoreCase = true) == true ->
-                    "Quota limit reached. Please wait a moment and try again."
-                e.message?.contains("network", ignoreCase = true) == true ->
-                    "Network error. Please check your internet connection."
-                else -> e.message ?: "Failed to reach AI financial coach."
+        val payloadJson = buildRequestPayload(
+            userMessage = userMessage,
+            financialContext = financialContext,
+            conversationHistory = conversationHistory,
+            responseLanguage = responseLanguage
+        )
+
+        val isOverride = customApiKey.trim().isNotBlank()
+        val keySourceLabel = if (isOverride) "in-app Key dialog" else "local.properties BuildConfig"
+        val keyPrefix = apiKey.take(10)
+
+        val endpoints: List<Pair<(String) -> String, Boolean>> = if (apiKey.startsWith("AQ.")) {
+            // New GCP authorisation keys ("AQ."): try header-only on Gemini API, then query-param on Gemini API, then Vertex Express
+            listOf(
+                Pair({ model: String -> "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent" }, true),
+                Pair({ model: String -> "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey" }, false),
+                Pair({ model: String -> "https://aiplatform.googleapis.com/v1/publishers/google/models/$model:generateContent?key=$apiKey" }, false)
+            )
+        } else {
+            listOf(
+                Pair({ model: String -> "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey" }, false)
+            )
+        }
+
+        var lastError: String? = null
+        var authRejectionMsg: String? = null
+
+        for ((endpointBuilder, useHeaderAuth) in endpoints) {
+            var shouldTryNextEndpoint = false
+            for (modelName in MODEL_FALLBACK_ORDER) {
+                try {
+                    val url = URL(endpointBuilder(modelName))
+                    val conn = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 15000
+                        readTimeout = 25000
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                        if (useHeaderAuth) {
+                            setRequestProperty("x-goog-api-key", apiKey)
+                        }
+                    }
+
+                    conn.outputStream.use { os ->
+                        os.write(payloadJson.toByteArray(Charsets.UTF_8))
+                    }
+
+                    val code = conn.responseCode
+                    val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                        ?.bufferedReader()?.use { it.readText() } ?: ""
+
+                    if (code in 200..299) {
+                        val replyText = extractCandidateText(body)
+                        if (!replyText.isNullOrBlank()) {
+                            return@withContext Result.success(replyText.trim())
+                        }
+                        lastError = "Empty response from $modelName."
+                        continue
+                    }
+
+                    val serverMessage = extractErrorMessage(body)
+                    Log.w(TAG, "Gemini ($modelName) HTTP $code: $serverMessage")
+
+                    if (code == 404 || code == 503 || code == 500) {
+                        lastError = serverMessage.ifBlank { "Service unavailable ($code) for $modelName" }
+                        continue
+                    }
+
+                    if (code == 400 || code == 401 || code == 403) {
+                        authRejectionMsg = serverMessage.ifBlank { "HTTP $code auth error" }
+                        shouldTryNextEndpoint = true
+                        break
+                    }
+
+                    if (code == 429) {
+                        return@withContext Result.failure(
+                            Exception("Rate/quota limit reached on Gemini API. Please wait a moment and try again.")
+                        )
+                    }
+
+                    lastError = serverMessage.ifBlank { "HTTP $code error" }
+                } catch (e: UnknownHostException) {
+                    return@withContext Result.failure(
+                        Exception("Cannot reach Gemini servers. Please check that your emulator/phone has internet access.")
+                    )
+                } catch (e: SocketTimeoutException) {
+                    lastError = "Connection timed out waiting for Gemini."
+                } catch (e: Exception) {
+                    Log.e(TAG, "Gemini request error on $modelName: ${e.message}", e)
+                    lastError = e.message ?: "Unexpected error connecting to Gemini."
+                }
             }
-            Result.failure(Exception(errorMsg))
+            if (!shouldTryNextEndpoint && authRejectionMsg == null) {
+                break
+            }
+        }
+
+        if (authRejectionMsg != null) {
+            return@withContext Result.failure(
+                Exception("API key error ($authRejectionMsg) using $keySourceLabel ('$keyPrefix...'). Clear any old key in the 🔑 icon or paste a valid Gemini API key.")
+            )
+        }
+
+        Result.failure(Exception(lastError ?: "Gemini service is currently unavailable. Please try again."))
+    }
+
+    private fun buildRequestPayload(
+        userMessage: String,
+        financialContext: String,
+        conversationHistory: List<Pair<String, Boolean>>,
+        responseLanguage: String
+    ): String {
+        val systemPromptWithContext = buildString {
+            append(SYSTEM_INSTRUCTION)
+            append("\n\n### PREFERRED RESPONSE LANGUAGE:\n")
+            append("Always respond naturally in $responseLanguage.\n")
+            append("\n### CURRENT USER FINANCIAL SNAPSHOT:\n")
+            append(financialContext)
+        }
+
+        val contentsArray = JSONArray()
+        // Include up to the last 10 prior turns for natural multi-turn memory
+        conversationHistory.takeLast(10).forEach { (msgText, isUser) ->
+            val part = JSONObject().put("text", msgText)
+            val turn = JSONObject()
+                .put("role", if (isUser) "user" else "model")
+                .put("parts", JSONArray().put(part))
+            contentsArray.put(turn)
+        }
+        // Current user message
+        contentsArray.put(
+            JSONObject()
+                .put("role", "user")
+                .put("parts", JSONArray().put(JSONObject().put("text", userMessage)))
+        )
+
+        val systemInstructionObj = JSONObject().put(
+            "parts",
+            JSONArray().put(JSONObject().put("text", systemPromptWithContext))
+        )
+
+        val generationConfig = JSONObject()
+            .put("temperature", 0.7)
+            .put("maxOutputTokens", 1024)
+
+        return JSONObject()
+            .put("system_instruction", systemInstructionObj)
+            .put("contents", contentsArray)
+            .put("generationConfig", generationConfig)
+            .toString()
+    }
+
+    private fun extractCandidateText(body: String): String? {
+        return try {
+            val root = JSONObject(body)
+            val candidates = root.optJSONArray("candidates") ?: return null
+            if (candidates.length() == 0) return null
+            val content = candidates.getJSONObject(0).optJSONObject("content") ?: return null
+            val parts = content.optJSONArray("parts") ?: return null
+            val sb = StringBuilder()
+            for (i in 0 until parts.length()) {
+                sb.append(parts.getJSONObject(i).optString("text", ""))
+            }
+            sb.toString()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractErrorMessage(body: String): String {
+        return try {
+            val root = JSONObject(body)
+            root.optJSONObject("error")?.optString("message", "") ?: ""
+        } catch (_: Exception) {
+            body.take(180)
         }
     }
 }

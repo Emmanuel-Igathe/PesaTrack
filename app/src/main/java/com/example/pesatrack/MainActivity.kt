@@ -10,10 +10,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.pesatrack.ui.navigation.PesaTrackAppScreen
 import com.example.pesatrack.ui.theme.PesaTrackTheme
 import com.example.pesatrack.ui.viewmodel.MainViewModel
 
@@ -33,11 +34,17 @@ class MainActivity : ComponentActivity() {
         val app = application as PesaTrackApp
 
         setContent {
-            PesaTrackTheme {
+            val viewModel: MainViewModel = viewModel(
+                factory = MainViewModel.Factory(app.repository, applicationContext)
+            )
+            val themeMode by viewModel.themeMode.collectAsState()
+            val fontChoice by viewModel.fontChoice.collectAsState()
+
+            PesaTrackTheme(
+                themeMode = themeMode,
+                fontChoice = fontChoice
+            ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    val viewModel: MainViewModel = viewModel(
-                        factory = MainViewModel.Factory(app.repository, applicationContext)
-                    )
                     com.example.pesatrack.ui.navigation.RootNavigation(viewModel = viewModel)
                 }
             }

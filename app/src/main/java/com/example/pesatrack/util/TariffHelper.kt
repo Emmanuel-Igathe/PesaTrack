@@ -5,6 +5,8 @@ package com.example.pesatrack.util
  */
 enum class PaymentChannel(val displayName: String, val provider: String) {
     MPESA_REGISTERED("M-PESA (Send Money)", "Safaricom"),
+    MPESA_PAYBILL("M-PESA Paybill", "Safaricom"),
+    MPESA_BUY_GOODS("Buy Goods / Till (Free)", "Safaricom"),
     MPESA_OTHER_NETWORK("M-PESA to Airtel/Other", "Safaricom"),
     MPESA_AGENT_WITHDRAWAL("Agent Withdrawal", "Safaricom"),
     MPESA_ATM_WITHDRAWAL("ATM Withdrawal", "Safaricom"),
@@ -50,6 +52,8 @@ object TariffHelper {
         // 2. Transfer Fee Calculation based on Selected Channel
         val transferFee = when (channel) {
             PaymentChannel.MPESA_REGISTERED -> getMpesaRegisteredFee(effectiveAmount)
+            PaymentChannel.MPESA_PAYBILL -> getMpesaPaybillFee(effectiveAmount)
+            PaymentChannel.MPESA_BUY_GOODS -> 0.0
             PaymentChannel.MPESA_OTHER_NETWORK -> getMpesaUnregisteredOtherNetworkFee(effectiveAmount)
             PaymentChannel.MPESA_AGENT_WITHDRAWAL -> getMpesaAgentWithdrawalFee(effectiveAmount)
             PaymentChannel.MPESA_ATM_WITHDRAWAL -> getMpesaAtmWithdrawalFee(effectiveAmount)
@@ -107,6 +111,25 @@ object TariffHelper {
         amount <= 150000.0 -> 110.0
         amount <= 250000.0 -> 110.0
         else -> 110.0
+    }
+
+    /**
+     * Safaricom M-PESA: Customer Paybill Charges (varies slightly by merchant tariff model)
+     */
+    fun getMpesaPaybillFee(amount: Double): Double = when {
+        amount < 1.0 -> 0.0
+        amount <= 100.0 -> 0.0
+        amount <= 500.0 -> 5.0
+        amount <= 1000.0 -> 10.0
+        amount <= 1500.0 -> 18.0
+        amount <= 2500.0 -> 25.0
+        amount <= 3500.0 -> 34.0
+        amount <= 5000.0 -> 45.0
+        amount <= 7500.0 -> 60.0
+        amount <= 10000.0 -> 75.0
+        amount <= 15000.0 -> 85.0
+        amount <= 20000.0 -> 95.0
+        else -> 105.0
     }
 
     /**

@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,6 +30,9 @@ import com.example.pesatrack.ui.dialogs.AddTransactionDialog
 import com.example.pesatrack.ui.dialogs.CurrencyPickerDialog
 import com.example.pesatrack.ui.theme.*
 import com.example.pesatrack.ui.viewmodel.MainViewModel
+import com.example.pesatrack.util.AppTranslations
+import com.example.pesatrack.util.LocalAppLanguage
+import com.example.pesatrack.util.LocalAppStrings
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -50,6 +54,10 @@ fun DashboardScreen(
     val alertState by viewModel.budgetAlertState.collectAsState()
     val userName by viewModel.userName.collectAsState()
     val pendingCount by viewModel.pendingDetectedCount.collectAsState()
+    val voiceReaderEnabled by viewModel.voiceReaderEnabled.collectAsState()
+    val isVoiceSpeaking by viewModel.isVoiceSpeaking.collectAsState()
+    val strings = LocalAppStrings.current
+    val appLanguage = LocalAppLanguage.current
 
     var showAddTxDialog by remember { mutableStateOf(false) }
     var initialTxType by remember { mutableStateOf("EXPENSE") }
@@ -74,7 +82,7 @@ fun DashboardScreen(
                         com.example.pesatrack.ui.components.PesaTrackLogoIcon(size = 34.dp)
                         Column {
                             Text(
-                                text = if (userName.isNotBlank()) "Hi, $userName" else "PesaTrack",
+                                text = if (userName.isNotBlank()) "${strings.greetingPrefix} $userName" else "PesaTrack",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -90,6 +98,29 @@ fun DashboardScreen(
                     }
                 },
                 actions = {
+                    if (voiceReaderEnabled) {
+                        IconButton(onClick = {
+                            if (isVoiceSpeaking) {
+                                viewModel.stopSpeaking()
+                            } else {
+                                val speech = AppTranslations.buildDashboardSummarySpeech(
+                                    languageCode = appLanguage.code,
+                                    userName = userName,
+                                    currencyName = currencyInfo.name,
+                                    netBalance = netBalance,
+                                    totalIncome = totalIncome,
+                                    totalExpenses = totalExpenses
+                                )
+                                viewModel.speakText(speech)
+                            }
+                        }) {
+                            Icon(
+                                imageVector = if (isVoiceSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = if (isVoiceSpeaking) strings.stopReading else strings.readAloud,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     IconButton(onClick = { showCalculatorDialog = true }) {
                         Icon(
                             imageVector = Icons.Default.Calculate,
@@ -113,7 +144,7 @@ fun DashboardScreen(
                     showAddTxDialog = true
                 },
                 icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text("Log Expense") }
+                text = { Text(strings.logExpense) }
             )
         }
     ) { innerPadding ->
@@ -203,7 +234,7 @@ fun DashboardScreen(
                         modifier = Modifier.padding(20.dp)
                     ) {
                         Text(
-                            text = "Net Available Balance",
+                            text = strings.netAvailableBalance,
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White.copy(alpha = 0.8f)
                         )
@@ -223,7 +254,7 @@ fun DashboardScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Period Budget Spent",
+                                    text = strings.periodBudgetSpent,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color.White.copy(alpha = 0.85f)
                                 )
@@ -256,7 +287,7 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     StatCard(
-                        title = "Total Income",
+                        title = strings.totalIncome,
                         amount = totalIncome,
                         currencySymbol = currencyInfo.symbol,
                         color = IncomeBlue,
@@ -264,7 +295,7 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                     StatCard(
-                        title = "Total Spent",
+                        title = strings.totalSpent,
                         amount = totalExpenses,
                         currencySymbol = currencyInfo.symbol,
                         color = AlertRed,
@@ -289,7 +320,7 @@ fun DashboardScreen(
                         Icon(Icons.Default.Repeat, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Apply Bills",
+                            text = strings.applyBills,
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1
                         )
@@ -307,7 +338,7 @@ fun DashboardScreen(
                         Icon(Icons.Default.AddCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "+ Income",
+                            text = strings.addIncome,
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1
                         )
@@ -325,7 +356,7 @@ fun DashboardScreen(
                         Icon(Icons.Default.Savings, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "+ Savings",
+                            text = strings.addSavings,
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1
                         )
@@ -351,13 +382,13 @@ fun DashboardScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "Financial & Purchase Goals",
+                            text = strings.goalsTitle,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     TextButton(onClick = onNavigateToGoals) {
-                        Text("See All")
+                        Text(strings.seeAll)
                     }
                 }
             }
@@ -402,12 +433,12 @@ fun DashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Recent Activity",
+                        text = strings.recentTransactions,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     TextButton(onClick = onNavigateToTransactions) {
-                        Text("View All")
+                        Text(strings.seeAll)
                     }
                 }
             }
@@ -486,6 +517,9 @@ fun DashboardScreen(
             initialType = initialTxType,
             categories = categories,
             currencySymbol = currencyInfo.symbol,
+            onCreateCategory = { name, type, icon, colorHex, monthlyBudget, onCreated ->
+                viewModel.addCategory(name, type, icon, colorHex, monthlyBudget, onCreated)
+            },
             onDismiss = { showAddTxDialog = false },
             onConfirm = { amount, type, categoryId, desc ->
                 viewModel.addTransaction(amount, type, categoryId, desc)
