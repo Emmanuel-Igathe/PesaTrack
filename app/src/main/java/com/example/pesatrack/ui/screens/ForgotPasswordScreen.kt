@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import com.example.pesatrack.ui.components.PesaTrackLogoIcon
 import com.example.pesatrack.ui.theme.AlertRed
 import com.example.pesatrack.ui.theme.EmeraldGreen
-import com.example.pesatrack.util.FirebaseAuthHelper
 import com.example.pesatrack.util.OtpManager
 import com.example.pesatrack.util.OtpPurpose
 import com.example.pesatrack.util.SecurityUtil
@@ -49,7 +48,8 @@ fun ForgotPasswordScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    // 3 steps: 0 = Enter Contact, 1 = Verify Email Link, 2 = Set New Password
+    // 3 steps: 0 = Enter Email, 1 = Verify Code, 2 = Set New Password
+    // Step 2 can ONLY be reached by entering a valid code in step 1.
     var currentStep by remember { mutableIntStateOf(0) }
     var contactInput by remember { mutableStateOf(registeredEmail.ifBlank { registeredPhone }) }
     var inputError by remember { mutableStateOf<String?>(null) }
@@ -101,7 +101,7 @@ fun ForgotPasswordScreen(
         }
     ) { innerPadding ->
         when (currentStep) {
-            // STEP 0: Enter Contact (Email or Phone)
+            // STEP 0: Enter registered email
             0 -> {
                 Column(
                     modifier = Modifier
@@ -125,7 +125,7 @@ fun ForgotPasswordScreen(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     Text(
-                        text = "Enter your registered Email address to receive a secure password change verification email.",
+                        text = "Enter your registered Email address to receive a 6-digit verification code.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -162,27 +162,27 @@ fun ForgotPasswordScreen(
                     Button(
                         onClick = {
                             val trimmed = contactInput.trim()
-                            if (trimmed.isNotBlank()) {
+                            if (trimmed.isBlank()) {
+                                inputError = "Please enter your registered email address."
+                            } else if (!trimmed.equals(registeredEmail.trim(), ignoreCase = true)) {
+                                // Only the email registered on this device may reset the password
+                                inputError = "That email doesn't match the account on this device."
+                            } else {
                                 isSending = true
                                 inputError = null
+                                contactInput = trimmed
                                 coroutineScope.launch {
-                                    val isEmail = trimmed.contains("@")
-                                    if (isEmail) {
-                                        FirebaseAuthHelper.sendPasswordReset(trimmed)
-                                    }
                                     OtpManager.generateAndSendOtp(
                                         context = context,
                                         target = trimmed,
                                         purpose = OtpPurpose.PASSWORD_RESET,
-                                        isEmail = isEmail
+                                        isEmail = true
                                     )
                                     isSending = false
                                     countdownSeconds = 60
                                     useOtpMode = false
                                     currentStep = 1
                                 }
-                            } else {
-                                inputError = "Please enter your registered email address."
                             }
                         },
                         enabled = contactInput.isNotBlank() && !isSending,
@@ -198,7 +198,7 @@ fun ForgotPasswordScreen(
                             )
                         } else {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Send Verification Email", fontWeight = FontWeight.Bold)
+                                Text("Send Verification Code", fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
                             }
@@ -213,13 +213,12 @@ fun ForgotPasswordScreen(
                 }
             }
 
-            // STEP 1: Email Verification Link Sent -> User clicks "Change Password"
+            // STEP 1: Code sent to email -> user must enter it to continue
             1 -> {
                 if (useOtpMode) {
-                    val isEmail = contactInput.contains("@")
                     OtpVerificationScreen(
                         destination = contactInput,
-                        isEmail = isEmail,
+                        isEmail = true,
                         title = "Verify Password Reset",
                         onVerify = { enteredOtp ->
                             val isValid = OtpManager.verifyOtp(
@@ -228,6 +227,7 @@ fun ForgotPasswordScreen(
                                 inputCode = enteredOtp
                             )
                             if (isValid) {
+                                // The ONLY way into the new-password step
                                 currentStep = 2
                                 true
                             } else {
@@ -239,7 +239,7 @@ fun ForgotPasswordScreen(
                                 context = context,
                                 target = contactInput,
                                 purpose = OtpPurpose.PASSWORD_RESET,
-                                isEmail = isEmail
+                                isEmail = true
                             )
                         },
                         onBack = { useOtpMode = false }
@@ -303,7 +303,7 @@ fun ForgotPasswordScreen(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         Text(
-                            text = "We sent a password verification link to:",
+                            text = "We sent a 6-digit verification code to:",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -338,17 +338,17 @@ fun ForgotPasswordScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "1. Open the email sent from Google Firebase / PesaTrack",
+                                    text = "1. Open the email sent from PesaTrack",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "2. Click the link inside to verify that you are requesting this change",
+                                    text = "2. Copy the 6-digit code inside (valid for 5 minutes)",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "3. Then tap 'Change Password' below to choose your new password",
+                                    text = "3. Tap 'Enter Verification Code' below and type it in",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -357,9 +357,9 @@ fun ForgotPasswordScreen(
 
                         Spacer(modifier = Modifier.height(24.dp))
 
-                        // Button: Change Password
+                        // Button: Enter Verification Code (opens the OTP screen; does NOT skip verification)
                         Button(
-                            onClick = { currentStep = 2 },
+                            onClick = { useOtpMode = true },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp),
@@ -370,7 +370,7 @@ fun ForgotPasswordScreen(
                                 horizontalArrangement = Arrangement.Center
                             ) {
                                 Text(
-                                    text = "Change Password",
+                                    text = "Enter Verification Code",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -384,40 +384,26 @@ fun ForgotPasswordScreen(
                         // Resend option
                         if (countdownSeconds > 0) {
                             Text(
-                                text = "Resend link in ${countdownSeconds}s",
+                                text = "Resend code in ${countdownSeconds}s",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
                             TextButton(
                                 onClick = {
-                                    coroutineScope.launch {
-                                        FirebaseAuthHelper.sendPasswordReset(contactInput)
-                                        OtpManager.generateAndSendOtp(context, contactInput, OtpPurpose.PASSWORD_RESET, isEmail = true)
-                                        countdownSeconds = 60
-                                    }
+                                    OtpManager.generateAndSendOtp(
+                                        context = context,
+                                        target = contactInput,
+                                        purpose = OtpPurpose.PASSWORD_RESET,
+                                        isEmail = true
+                                    )
+                                    countdownSeconds = 60
                                 }
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Resend Email", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                Text("Resend Code", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Fallback to OTP option
-                        OutlinedButton(
-                            onClick = {
-                                OtpManager.generateAndSendOtp(context, contactInput, OtpPurpose.PASSWORD_RESET, isEmail = true)
-                                useOtpMode = true
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Verify with 6-Digit Code Instead")
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
@@ -429,7 +415,7 @@ fun ForgotPasswordScreen(
                 }
             }
 
-            // STEP 2: Set New Password
+            // STEP 2: Set New Password (only reachable after a valid code)
             2 -> {
                 Column(
                     modifier = Modifier

@@ -18,6 +18,12 @@ data class ParsedTransaction(
 
 object TransactionParser {
 
+    private const val MP_HEAD = """([A-Z0-9]{8,12})\s+Confirmed\.?\s*"""
+    private const val MP_AMT = """(?:Ksh|KES)\s*([0-9,]+(?:\.[0-9]{1,2})?)"""
+    private const val MP_WHEN = """\s+on\s+(\d{1,2}/\d{1,2}/\d{2,4})\s+at\s+(\d{1,2}:\d{2}\s*[AaPp][Mm])"""
+    private const val MP_NAME = """([A-Za-z][A-Za-z0-9 &'.\-]*?)"""
+    private const val MP_ID = """(?:\s+\+?[0-9][0-9*]{4,13})?"""   // full, masked or business number
+
     /**
      * Determines whether the given notification or message might be a financial alert.
      */
@@ -73,13 +79,41 @@ object TransactionParser {
     // SAFARICOM M-PESA PARSER
     // -------------------------------------------------------------
     private fun parseMpesa(text: String, senderLabel: String): ParsedTransaction? {
+        // Pattern 3 (checked first): MPESA Paybill
+        // e.g. "QA12BC34DG Confirmed. Ksh1,200.00 paid to KPLC PREPAID for account 12345678901 on 15/10/26 at 1:45 PM."
+        val paybillPattern = Pattern.compile(
+            MP_HEAD + MP_AMT + """\s+(?:sent|paid)\s+to\s+""" + MP_NAME + """\.?\s+for\s+account\s+(\S+?)""" + MP_WHEN,
+            Pattern.CASE_INSENSITIVE
+        )
+        var matcher = paybillPattern.matcher(text)
+        if (matcher.find()) {
+            val ref = matcher.group(1)
+            val amount = parseAmount(matcher.group(2))
+            val merchant = cleanCounterparty(matcher.group(3))
+            val account = matcher.group(4)
+            val counterparty = "$merchant ($account)"
+            val timestamp = parseDateTime(matcher.group(5), matcher.group(6))
+            val category = classifyCategory(merchant, text, isIncome = false)
+            return ParsedTransaction(
+                referenceCode = ref,
+                senderName = senderLabel.ifBlank { "M-PESA" },
+                rawMessage = text,
+                amount = amount,
+                currency = "KES",
+                type = "EXPENSE",
+                counterparty = counterparty,
+                suggestedCategory = category,
+                timestamp = timestamp
+            )
+        }
+
         // Pattern 1: MPESA Send Money
         // e.g. "QA12BC34DE Confirmed. Ksh500.00 sent to JOHN DOE 0712345678 on 15/10/26 at 11:30 AM."
         val sendMoneyPattern = Pattern.compile(
-            "([A-Z0-9]{8,12})\\s+Confirmed\\.\\s*(?:Ksh|KES)\\s*([0-9,]+\\.?[0-9]*)\\s+sent to\\s+([A-Za-z\\s'\\-\\.]+?)(?:\\s+\\d{9,12})?\\s+on\\s+(\\d{1,2}/\\d{1,2}/\\d{2,4})\\s+at\\s+(\\d{1,2}:\\d{2}\\s*(?:AM|PM|am|pm))",
+            MP_HEAD + MP_AMT + """\s+sent\s+to\s+""" + MP_NAME + MP_ID + """\.?""" + MP_WHEN,
             Pattern.CASE_INSENSITIVE
         )
-        var matcher = sendMoneyPattern.matcher(text)
+        matcher = sendMoneyPattern.matcher(text)
         if (matcher.find()) {
             val ref = matcher.group(1)
             val amount = parseAmount(matcher.group(2))
@@ -125,38 +159,10 @@ object TransactionParser {
             )
         }
 
-        // Pattern 3: MPESA Paybill
-        // e.g. "QA12BC34DG Confirmed. Ksh1,200.00 paid to KPLC PREPAID for account 12345678901 on 15/10/26 at 1:45 PM."
-        val paybillPattern = Pattern.compile(
-            "([A-Z0-9]{8,12})\\s+Confirmed\\.\\s*(?:Ksh|KES)\\s*([0-9,]+\\.?[0-9]*)\\s+paid to\\s+([A-Za-z0-9\\s&'\\-\\.]+?)\\s+for account\\s+([^\\s]+?)\\s+on\\s+(\\d{1,2}/\\d{1,2}/\\d{2,4})\\s+at\\s+(\\d{1,2}:\\d{2}\\s*(?:AM|PM|am|pm))",
-            Pattern.CASE_INSENSITIVE
-        )
-        matcher = paybillPattern.matcher(text)
-        if (matcher.find()) {
-            val ref = matcher.group(1)
-            val amount = parseAmount(matcher.group(2))
-            val merchant = cleanCounterparty(matcher.group(3))
-            val account = matcher.group(4)
-            val counterparty = "$merchant ($account)"
-            val timestamp = parseDateTime(matcher.group(5), matcher.group(6))
-            val category = classifyCategory(merchant, text, isIncome = false)
-            return ParsedTransaction(
-                referenceCode = ref,
-                senderName = senderLabel.ifBlank { "M-PESA" },
-                rawMessage = text,
-                amount = amount,
-                currency = "KES",
-                type = "EXPENSE",
-                counterparty = counterparty,
-                suggestedCategory = category,
-                timestamp = timestamp
-            )
-        }
-
         // Pattern 4: MPESA Received Money
         // e.g. "QA12BC34DH Confirmed. You have received Ksh3,500.00 from JANE DOE 0798765432 on 15/10/26 at 9:15 AM."
         val receivedPattern = Pattern.compile(
-            "([A-Z0-9]{8,12})\\s+Confirmed\\.\\s*You have received\\s*(?:Ksh|KES)\\s*([0-9,]+\\.?[0-9]*)\\s+from\\s+([A-Za-z\\s'\\-\\.]+?)(?:\\s+\\d{9,12})?\\s+on\\s+(\\d{1,2}/\\d{1,2}/\\d{2,4})\\s+at\\s+(\\d{1,2}:\\d{2}\\s*(?:AM|PM|am|pm))",
+            MP_HEAD + """You\s+have\s+received\s+""" + MP_AMT + """\s+from\s+""" + MP_NAME + MP_ID + """\.?""" + MP_WHEN,
             Pattern.CASE_INSENSITIVE
         )
         matcher = receivedPattern.matcher(text)
@@ -855,11 +861,20 @@ object TransactionParser {
         }
     }
 
-    private fun extractReference(text: String): String? {
-        val refPattern = Pattern.compile("(?:Ref(?:erence)?|Txn(?:\\s*ID)?|Trans(?:\\s*ID)?):?\\s*([A-Z0-9]{4,20})", Pattern.CASE_INSENSITIVE)
-        val m = refPattern.matcher(text)
-        return if (m.find()) m.group(1) else null
-    }
+   private val REF_PATTERN = Regex(
+    """\b(?i:Ref(?:erence)?(?:\s*No\.?)?|Txn\s*ID|Trans(?:action)?\s*ID|Receipt\s*No\.?)\s*[:#.]?\s*((?=[A-Z]*[0-9])[A-Z0-9]{5,20})\b"""
+)
+
+private fun extractReference(text: String): String? =
+    REF_PATTERN.find(text)?.groupValues?.get(1)
+
+/** One stable duplicate-check key for both the notification reader and the SMS scan. */
+fun dedupKey(p: ParsedTransaction): String {
+    p.referenceCode?.let { return it }
+    val normalized = p.rawMessage.lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").trim()
+    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray())
+    return "MSG_" + digest.joinToString("") { "%02x".format(it) }.take(24)
+}
 
     private fun parseDateTime(dateStr: String, timeStr: String): Long {
         return try {

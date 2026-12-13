@@ -151,7 +151,7 @@ class TransactionParserTest {
         assertEquals(500.0, result?.amount ?: 0.0, 0.001)
         assertEquals("USD", result?.currency)
         assertEquals("INCOME", result?.type)
-        assertEquals("Upwork Escrow Inc.", result?.counterparty)
+        assertEquals("Upwork Escrow Inc", result?.counterparty)
         assertEquals("PAY9911", result?.referenceCode)
         assertEquals("Freelance", result?.suggestedCategory)
     }
@@ -166,5 +166,42 @@ class TransactionParserTest {
         assertEquals("USD", result?.currency)
         assertEquals("EXPENSE", result?.type)
         assertEquals("Canva", result?.counterparty)
+    }
+
+    @Test
+    fun referenceIgnoresWordsLikeTransaction() {
+        val r = TransactionParser.parse("Dear Customer, your A/C 0123 has been debited by KES 4,000 for KPLC PREPAID. Transaction cost KES 30")
+        assertNull(r?.referenceCode)
+    }
+
+    @Test
+    fun referenceReadsRealLabel() {
+        val r = TransactionParser.parse("A/C 123456789 credited with KES 10,000.00 on 15/10/26 from SALARY. Ref: TX456.")
+        assertEquals("TX456", r?.referenceCode)
+    }
+
+    @Test
+    fun mpesaSendMaskedPhone() {
+        val r = TransactionParser.parse("TL12ABC345 Confirmed. Ksh500.00 sent to JOHN DOE 0712***678 on 11/12/26 at 3:00 PM. New M-PESA balance is Ksh1,000.00.")
+        assertEquals("EXPENSE", r?.type); assertEquals("JOHN DOE", r?.counterparty); assertEquals(500.0, r?.amount ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun mpesaRealPaybillWording() {
+        val r = TransactionParser.parse("TL12ABC346 Confirmed. Ksh1,200.00 sent to KPLC PREPAID for account 12345678901 on 11/12/26 at 1:45 PM.")
+        assertEquals("KPLC PREPAID (12345678901)", r?.counterparty); assertEquals("Electricity", r?.suggestedCategory)
+    }
+
+    @Test
+    fun mpesaReceivedFromBusiness() {
+        val r = TransactionParser.parse("TL12ABC347 Confirmed.You have received Ksh2,000.00 from EQUITY BULK ACCOUNT 300600 on 11/12/26 at 9:00 AM New M-PESA balance is Ksh3,000.00.")
+        assertEquals("INCOME", r?.type); assertEquals("EQUITY BULK ACCOUNT", r?.counterparty)
+    }
+
+    @Test
+    fun usdConvertsToKes() {
+        val rates = mapOf("USD" to 1.0, "KES" to 129.0)
+        val r = com.example.pesatrack.util.CurrencyExchangeHelper.convert(10.0, "USD", "KES", rates)
+        assertEquals(1290.0, r.convertedAmount, 0.001)
     }
 }

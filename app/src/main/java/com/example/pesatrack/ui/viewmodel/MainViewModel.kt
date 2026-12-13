@@ -16,8 +16,11 @@ import com.example.pesatrack.util.AppLanguages
 import com.example.pesatrack.util.BudgetNotificationHelper
 import com.example.pesatrack.util.CurrencyExchangeHelper
 import com.example.pesatrack.util.ReportExporter
+import com.example.pesatrack.util.SecurityUtil
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -46,6 +49,9 @@ class MainViewModel(
             throw IllegalArgumentException("Unknown ViewModel class")
         }
     }
+        // Login brute-force protection (in-memory, resets when the app process restarts)
+    private var failedLoginAttempts = 0
+    private var lockoutUntilMillis = 0L
 
     // User preferences & Authentication
     val userProfile: StateFlow<com.example.pesatrack.data.preferences.UserProfile> = repository.userPreferences.userProfileFlow
@@ -216,7 +222,7 @@ class MainViewModel(
         }
     }
 
-    fun register(
+       fun register(
         fullName: String,
         phoneNumber: String,
         email: String,
@@ -225,7 +231,7 @@ class MainViewModel(
     ) {
         viewModelScope.launch {
             val currency = Currencies.getByCountry(country)
-            val hash = com.example.pesatrack.util.SecurityUtil.hashPassword(password)
+            val hash = withContext(Dispatchers.Default) { SecurityUtil.hashPassword(password) }
             repository.userPreferences.registerUser(
                 fullName = fullName,
                 phoneNumber = phoneNumber,
@@ -237,11 +243,10 @@ class MainViewModel(
         }
     }
 
-    suspend fun login(inputPassword: String): Boolean {
-        return login("", inputPassword)
-    }
+        suspend fun login(identifier: String, inputPassword: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (now < lockoutUntilMillis) return false
 
-    suspend fun login(identifier: String, inputPassword: String): Boolean {
         val profile = userProfile.value
         val trimmedIdentifier = identifier.trim()
         if (trimmedIdentifier.isNotBlank()) {
@@ -253,22 +258,47 @@ class MainViewModel(
             val profileEmpty = profile.fullName.isBlank() && profile.email.isBlank()
 
             if (!matchesName && !matchesEmail && !matchesPhone && !matchesEmailUser && !profileEmpty) {
+                registerFailedLogin(now)
                 return false
             }
         }
 
         val storedHash = repository.userPreferences.storedPasswordHashFlow.first()
-        val isValid = com.example.pesatrack.util.SecurityUtil.verifyPassword(inputPassword, storedHash)
+        val isValid = withContext(Dispatchers.Default) {
+            SecurityUtil.verifyPassword(inputPassword, storedHash)
+        }
+
         if (isValid) {
+            failedLoginAttempts = 0
+            lockoutUntilMillis = 0L
+            if (SecurityUtil.isLegacyHash(storedHash)) {
+                // Silently upgrade an old SHA-256 hash to salted PBKDF2
+                val upgraded = withContext(Dispatchers.Default) { SecurityUtil.hashPassword(inputPassword) }
+                repository.userPreferences.updatePassword(upgraded)
+            }
             repository.userPreferences.setLoggedIn(true)
+        } else {
+            registerFailedLogin(now)
         }
         return isValid
     }
 
+    /** After 5 failures: lock for 30s, then 60s, 120s ... up to 15 minutes. */
+    private fun registerFailedLogin(now: Long) {
+        failedLoginAttempts++
+        if (failedLoginAttempts >= 5) {
+            val backoff = (30_000L shl (failedLoginAttempts - 5).coerceAtMost(5))
+                .coerceAtMost(15 * 60_000L)
+            lockoutUntilMillis = now + backoff
+        }
+    }
+
     fun resetPassword(newPassword: String) {
         viewModelScope.launch {
-            val newHash = com.example.pesatrack.util.SecurityUtil.hashPassword(newPassword)
+            val newHash = withContext(Dispatchers.Default) { SecurityUtil.hashPassword(newPassword) }
             repository.userPreferences.updatePassword(newHash)
+            failedLoginAttempts = 0
+            lockoutUntilMillis = 0L
         }
     }
 
@@ -454,10 +484,13 @@ class MainViewModel(
         type: String,
         categoryId: Long,
         description: String,
-        date: Long = System.currentTimeMillis()
+        date: Long = System.currentTimeMillis(),
+        originalAmount: Double? = null,
+        originalCurrency: String? = null
     ) {
-        val period = activePeriod.value ?: return
+        val active = activePeriod.value ?: return
         viewModelScope.launch {
+            val period = repository.getPeriodForDate(date) ?: active
             repository.insertTransaction(
                 TransactionEntity(
                     amount = amount,
@@ -465,12 +498,14 @@ class MainViewModel(
                     categoryId = categoryId,
                     description = description,
                     date = date,
-                    periodId = period.id
+                    periodId = period.id,
+                    originalAmount = originalAmount,
+                    originalCurrency = originalCurrency
                 )
             )
 
             // Check if this new expense triggers the 80% or 100% threshold
-            if (type == "EXPENSE" && period.totalIncome > 0 && budgetAlertsEnabled.value) {
+            if (period.id == active.id && type == "EXPENSE" && period.totalIncome > 0 && budgetAlertsEnabled.value) {
                 val currentSpent = totalExpenses.value + amount
                 val percentage = ((currentSpent / period.totalIncome) * 100).toInt()
                 val currSymbol = currentCurrencyInfo.value.symbol
@@ -674,7 +709,7 @@ class MainViewModel(
     ) {
         val period = activePeriod.value ?: return
         viewModelScope.launch {
-            val finalAmount = overrideAmount ?: detected.amount
+            val finalAmount = overrideAmount ?: repository.toHomeCurrency(detected.amount, detected.currency)
             val finalDesc = overrideDescription ?: "${detected.counterparty} (${detected.sender})"
 
             val targetCategory = if (overrideCategoryId != null) {
@@ -690,7 +725,9 @@ class MainViewModel(
                 type = detected.type,
                 categoryId = catId,
                 description = finalDesc,
-                date = detected.timestamp
+                date = detected.timestamp,
+                originalAmount = detected.amount,
+                originalCurrency = detected.currency
             )
 
             repository.markDetectedAsApproved(detected.id)
@@ -711,12 +748,14 @@ class MainViewModel(
 
                 repository.insertTransaction(
                     TransactionEntity(
-                        amount = detected.amount,
+                        amount = repository.toHomeCurrency(detected.amount, detected.currency),
                         type = detected.type,
                         categoryId = catId,
                         description = "${detected.counterparty} (${detected.sender})",
                         date = detected.timestamp,
-                        periodId = period.id
+                        periodId = period.id,
+                        originalAmount = detected.amount,
+                        originalCurrency = detected.currency
                     )
                 )
                 repository.markDetectedAsApproved(detected.id)
@@ -742,14 +781,14 @@ class MainViewModel(
             try {
                 val scanResult = com.example.pesatrack.util.SmsInboxScanner.scanInbox(context)
                 var importedCount = 0
-                val period = activePeriod.value
                 val autoRecord = autoRecordEnabled.value
 
                 for (parsed in scanResult.transactions) {
-                    val refCode = parsed.referenceCode ?: "SMS_${(parsed.senderName + "_" + parsed.amount + "_" + parsed.timestamp / 60000).hashCode()}"
+                    val refCode = com.example.pesatrack.util.TransactionParser.dedupKey(parsed)
 
                     // Deduplicate
                     if (!repository.existsDetectedByReference(refCode)) {
+                        val txPeriod = repository.getPeriodForDate(parsed.timestamp)
                         val targetCategory = categories.value.firstOrNull {
                             it.name.equals(parsed.suggestedCategory, ignoreCase = true)
                         } ?: categories.value.firstOrNull {
@@ -757,16 +796,18 @@ class MainViewModel(
                         }
                         val catId = targetCategory?.id ?: 1L
 
-                        if (autoRecord && period != null) {
+                        if (autoRecord && txPeriod != null) {
                             // Directly record to transactions
                             repository.insertTransaction(
                                 TransactionEntity(
-                                    amount = parsed.amount,
+                                    amount = repository.toHomeCurrency(parsed.amount, parsed.currency),
                                     type = parsed.type,
                                     categoryId = catId,
                                     description = "${parsed.counterparty} (${parsed.senderName})",
                                     date = parsed.timestamp,
-                                    periodId = period.id
+                                    periodId = txPeriod.id,
+                                    originalAmount = parsed.amount,
+                                    originalCurrency = parsed.currency
                                 )
                             )
                             repository.insertDetectedTransaction(

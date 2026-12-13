@@ -30,4 +30,7 @@ interface BudgetPeriodDao {
 
     @Query("SELECT * FROM budget_periods WHERE startDate >= :startDate AND endDate <= :endDate")
     fun getPeriodsInRange(startDate: Long, endDate: Long): Flow<List<BudgetPeriodEntity>>
+
+    @Query("SELECT * FROM budget_periods WHERE :date BETWEEN startDate AND endDate ORDER BY startDate DESC LIMIT 1")
+    suspend fun getPeriodForDate(date: Long): BudgetPeriodEntity?
 }

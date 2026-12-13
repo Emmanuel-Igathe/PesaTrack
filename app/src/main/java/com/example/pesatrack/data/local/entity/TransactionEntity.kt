@@ -12,5 +12,7 @@ data class TransactionEntity(
     val description: String,
     val date: Long, // Unix timestamp in millis
     val periodId: Long,
-    val isRecurring: Boolean = false
+    val isRecurring: Boolean = false,
+    val originalAmount: Double? = null,
+    val originalCurrency: String? = null
 )

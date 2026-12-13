@@ -3,7 +3,9 @@ package com.example.pesatrack.data.repository
 import com.example.pesatrack.data.local.dao.*
 import com.example.pesatrack.data.local.entity.*
 import com.example.pesatrack.data.preferences.UserPreferencesManager
+import com.example.pesatrack.util.CurrencyExchangeHelper
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 class FinanceRepository(
     private val transactionDao: TransactionDao,
@@ -42,6 +44,14 @@ class FinanceRepository(
     suspend fun deleteTransaction(transaction: TransactionEntity) =
         transactionDao.delete(transaction)
 
+    /** Converts an amount into the user's home currency using the cached FX rates (or the built-in defaults when offline). */
+    suspend fun toHomeCurrency(amount: Double, currency: String): Double {
+        val home = userPreferences.currencyCodeFlow.first()
+        if (currency.equals(home, ignoreCase = true)) return amount
+        val rates = CurrencyExchangeHelper.parseCachedRates(userPreferences.fxCacheFlow.first().first)
+        return CurrencyExchangeHelper.convert(amount, currency.uppercase(), home, rates).convertedAmount
+    }
+
     // Categories
     fun getAllCategories(): Flow<List<CategoryEntity>> = categoryDao.getAllCategories()
     fun getCategoriesByType(type: String): Flow<List<CategoryEntity>> = categoryDao.getCategoriesByType(type)
@@ -61,6 +71,7 @@ class FinanceRepository(
     }
     suspend fun updatePeriod(period: BudgetPeriodEntity) = budgetPeriodDao.update(period)
     suspend fun getPeriodById(id: Long): BudgetPeriodEntity? = budgetPeriodDao.getById(id)
+    suspend fun getPeriodForDate(date: Long): BudgetPeriodEntity? = budgetPeriodDao.getPeriodForDate(date)
 
     // Financial Goals
     fun getGoalsByPeriod(periodId: Long): Flow<List<FinancialGoalEntity>> =

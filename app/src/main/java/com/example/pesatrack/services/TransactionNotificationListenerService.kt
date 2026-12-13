@@ -71,7 +71,7 @@ class TransactionNotificationListenerService : NotificationListenerService() {
                 ) ?: return@launch
 
                 // Deduplicate using referenceCode or a pseudo-reference based on content
-                val refCode = parsed.referenceCode ?: "HASH_${(parsed.senderName + "_" + parsed.amount + "_" + parsed.timestamp / 60000).hashCode()}"
+                val refCode = TransactionParser.dedupKey(parsed)
 
                 val alreadyExists = repo.existsDetectedByReference(refCode)
                 if (alreadyExists) {
@@ -97,12 +97,14 @@ class TransactionNotificationListenerService : NotificationListenerService() {
                     // 2. Insert into main transactions table
                     repo.insertTransaction(
                         TransactionEntity(
-                            amount = parsed.amount,
+                            amount = repo.toHomeCurrency(parsed.amount, parsed.currency),
                             type = parsed.type,
                             categoryId = categoryId,
                             description = "${parsed.counterparty} (${parsed.senderName})",
                             date = parsed.timestamp,
-                            periodId = activePeriod.id
+                            periodId = activePeriod.id,
+                            originalAmount = parsed.amount,
+                            originalCurrency = parsed.currency
                         )
                     )
 

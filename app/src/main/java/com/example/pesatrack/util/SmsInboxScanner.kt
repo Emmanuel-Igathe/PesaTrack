@@ -53,6 +53,7 @@ object SmsInboxScanner {
             Telephony.Sms.DATE
         )
 
+        val scanStartedAt = System.currentTimeMillis()
         var cursor: Cursor? = null
         try {
             cursor = context.contentResolver.query(
@@ -81,12 +82,8 @@ object SmsInboxScanner {
                             title = address
                         )
                         if (parsed != null) {
-                            // Use SMS delivery timestamp if parsed timestamp is just currentTimeMillis
-                            val finalTimestamp = if (parsed.timestamp == System.currentTimeMillis() && msgDate > 0) {
-                                msgDate
-                            } else {
-                                parsed.timestamp
-                            }
+                            // The parser falls back to "now" when the text has no date, so use the SMS delivery time instead
+                            val finalTimestamp = if (parsed.timestamp >= scanStartedAt && msgDate > 0) msgDate else parsed.timestamp
 
                             transactions.add(parsed.copy(timestamp = finalTimestamp))
                         }

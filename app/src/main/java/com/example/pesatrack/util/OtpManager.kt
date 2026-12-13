@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.example.pesatrack.MainActivity
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
@@ -24,13 +25,15 @@ data class OtpEntry(
     val code: String,
     val target: String,
     val purpose: OtpPurpose,
-    val expiresAtMillis: Long
+    val expiresAtMillis: Long,
+    val attempts: Int = 0
 )
 
 object OtpManager {
 
     private const val CHANNEL_ID = "pesatrack_otp_channel"
     private const val OTP_EXPIRY_MILLIS = 5 * 60 * 1000L // 5 minutes validity
+    private const val MAX_OTP_ATTEMPTS = 5
     private val random = SecureRandom()
 
     // Store in-memory OTPs
@@ -56,21 +59,23 @@ object OtpManager {
             expiresAtMillis = expiresAt
         )
 
-        // Dispatch real email if target is an email address
         if (isEmail) {
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            // The code must reach the user ONLY through their email inbox.
+            // Showing it in a notification would let anyone holding the phone read it.
+            CoroutineScope(Dispatchers.IO).launch {
                 EmailService.sendOtpEmail(target, code, purpose)
             }
+        } else {
+            // No SMS gateway yet: fall back to a local notification for phone targets
+            sendOtpNotification(context, target, code, purpose, isEmail)
         }
-
-        // Dispatch local security alert notification so user always receives the code immediately
-        sendOtpNotification(context, target, code, purpose, isEmail)
 
         return code
     }
 
     /**
-     * Verify entered OTP code.
+     * Verify entered OTP code. After MAX_OTP_ATTEMPTS wrong guesses the code
+     * is discarded and the user must request a new one.
      */
     fun verifyOtp(
         target: String,
@@ -86,9 +91,20 @@ object OtpManager {
             return false
         }
 
-        val isValid = entry.code == inputCode.trim()
+        val isValid = MessageDigest.isEqual(
+            entry.code.toByteArray(),
+            inputCode.trim().toByteArray()
+        )
+
         if (isValid) {
             activeOtps.remove(key)
+        } else {
+            val updated = entry.copy(attempts = entry.attempts + 1)
+            if (updated.attempts >= MAX_OTP_ATTEMPTS) {
+                activeOtps.remove(key)
+            } else {
+                activeOtps[key] = updated
+            }
         }
         return isValid
     }
@@ -128,7 +144,6 @@ object OtpManager {
             PendingIntent.FLAG_IMMUTABLE
         )
 
-        val channelType = if (isEmail) "Email" else "SMS / Phone"
         val purposeText = when (purpose) {
             OtpPurpose.SIGN_UP_VERIFICATION -> "Account Verification"
             OtpPurpose.PASSWORD_RESET -> "Password Reset"
