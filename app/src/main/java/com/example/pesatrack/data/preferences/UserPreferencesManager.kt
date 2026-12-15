@@ -102,8 +102,9 @@ class UserPreferencesManager(private val context: Context) {
         val KEY_AUTO_READ_BOT_ENABLED = booleanPreferencesKey("auto_read_bot_enabled")
         val KEY_VOICE_SPEECH_RATE = floatPreferencesKey("voice_speech_rate")
 
-        // PesaBot AI Key & Chat History
-        val KEY_GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
+        // PesaBot Chat History
+        // (The old "gemini_api_key" preference is no longer used: PesaBot goes through Firebase AI Logic.)
+        val KEY_LEGACY_GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         val KEY_CHAT_SESSIONS_JSON = stringPreferencesKey("pesabot_chat_sessions_json")
 
         // Appearance (Theme Mode & Font)
@@ -294,12 +295,9 @@ class UserPreferencesManager(private val context: Context) {
         context.dataStore.edit { prefs -> prefs[KEY_VOICE_SPEECH_RATE] = rate }
     }
 
-    val geminiApiKeyFlow: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[KEY_GEMINI_API_KEY] ?: ""
-    }
-
-    suspend fun saveGeminiApiKey(apiKey: String) {
-        context.dataStore.edit { prefs -> prefs[KEY_GEMINI_API_KEY] = apiKey.trim() }
+    /** Deletes any Gemini key a user pasted in older versions of the app. */
+    suspend fun clearLegacyGeminiApiKey() {
+        context.dataStore.edit { prefs -> prefs.remove(KEY_LEGACY_GEMINI_API_KEY) }
     }
 
     val chatSessionsJsonFlow: Flow<String> = context.dataStore.data.map { prefs ->

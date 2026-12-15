@@ -61,14 +61,12 @@ class ChatViewModel(
         .map { profile -> profile.fullName.ifBlank { "Friend" } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "Friend")
 
-    val customApiKey: StateFlow<String> = repository.userPreferences.geminiApiKeyFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
-
     private val _liveSnapshotSummary = MutableStateFlow("")
     val liveSnapshotSummary: StateFlow<String> = _liveSnapshotSummary.asStateFlow()
 
     init {
         viewModelScope.launch {
+            repository.userPreferences.clearLegacyGeminiApiKey()
             val savedJson = repository.userPreferences.chatSessionsJsonFlow.first()
             val loaded = deserializeSessions(savedJson)
             if (loaded.isNotEmpty()) {
@@ -115,16 +113,6 @@ class ChatViewModel(
             }
             persistSessions(updated)
         }
-    }
-
-    fun saveCustomApiKey(key: String) {
-        viewModelScope.launch {
-            repository.userPreferences.saveGeminiApiKey(key)
-        }
-    }
-
-    fun hasConfiguredApiKey(): Boolean {
-        return GeminiAdvisorService.resolveApiKey(customApiKey.value).isNotBlank()
     }
 
     fun sendMessage(userText: String) {
@@ -177,14 +165,12 @@ class ChatViewModel(
             val financialContext = buildFinancialContext()
             val langCode = repository.userPreferences.appLanguageFlow.firstOrNull() ?: "en"
             val langName = AppLanguages.getByCode(langCode).englishName
-            val overrideKey = repository.userPreferences.geminiApiKeyFlow.firstOrNull() ?: ""
 
             val result = GeminiAdvisorService.getAdvice(
                 userMessage = cleanText,
                 financialContext = financialContext,
                 conversationHistory = priorHistory,
-                responseLanguage = langName,
-                customApiKey = overrideKey
+                responseLanguage = langName
             )
 
             val botReply = if (result.isSuccess) {

@@ -70,7 +70,6 @@ fun ChatScreen(
     val isLoading by viewModel.isLoading.collectAsState()
     val userName by viewModel.userName.collectAsState()
     val liveSnapshot by viewModel.liveSnapshotSummary.collectAsState()
-    val customApiKey by viewModel.customApiKey.collectAsState()
 
     val strings = LocalAppStrings.current
     val appLanguage = LocalAppLanguage.current
@@ -78,7 +77,6 @@ fun ChatScreen(
     var inputText by remember { mutableStateOf("") }
     var lastAutoReadId by remember { mutableStateOf<String?>(null) }
     var showHistorySheet by remember { mutableStateOf(false) }
-    var showApiKeyDialog by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
 
@@ -172,17 +170,6 @@ fun ChatScreen(
                                 tint = EmeraldGreen
                             )
                         }
-                    }
-                    IconButton(onClick = { showApiKeyDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Key,
-                            contentDescription = "Gemini API Key",
-                            tint = if (viewModel.hasConfiguredApiKey()) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                AlertRed
-                            }
-                        )
                     }
                     IconButton(onClick = { viewModel.startNewChat() }) {
                         Icon(
@@ -358,19 +345,6 @@ fun ChatScreen(
                 }
             )
         }
-    }
-
-    // Dialog: Gemini API Key Setup / Troubleshooting
-    if (showApiKeyDialog) {
-        GeminiKeyDialog(
-            currentKey = customApiKey,
-            hasResolvedKey = viewModel.hasConfiguredApiKey(),
-            onDismiss = { showApiKeyDialog = false },
-            onSave = { newKey ->
-                viewModel.saveCustomApiKey(newKey)
-                showApiKeyDialog = false
-            }
-        )
     }
 }
 
@@ -654,58 +628,6 @@ private fun ChatHistorySheetContent(
             }
         }
     }
-}
-
-@Composable
-private fun GeminiKeyDialog(
-    currentKey: String,
-    hasResolvedKey: Boolean,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
-) {
-    var keyText by remember(currentKey) { mutableStateOf(currentKey) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Key, contentDescription = null, tint = EmeraldGreen)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Gemini AI Key Setup", fontWeight = FontWeight.Bold)
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = if (hasResolvedKey) {
-                        "A Gemini API key is configured. If you see authentication errors, paste a fresh standard Google AI Studio key (starts with 'AIza...') below."
-                    } else {
-                        "Paste your free Gemini API key from aistudio.google.com/apikey (normally starts with 'AIza...') to activate PesaBot."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = keyText,
-                    onValueChange = { keyText = it },
-                    label = { Text("Gemini API Key (AIza...)") },
-                    placeholder = { Text("Paste key override or leave blank for BuildConfig") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onSave(keyText) }) {
-                Text("Save Key")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        }
-    )
 }
 
 @Composable

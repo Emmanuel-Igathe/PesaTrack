@@ -3,10 +3,12 @@ package com.example.pesatrack.util
 import android.content.Context
 import android.util.Log
 import com.google.firebase.FirebaseApp
+import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.ktx.auth
-import com.google.firebase.ktx.Firebase
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Helper to manage 100% Free Firebase Authentication & Email Verification by Google.
@@ -68,7 +70,9 @@ object FirebaseAuthHelper {
             val friendlyMsg = when {
                 e.message?.contains("The email address is badly formatted", ignoreCase = true) == true -> "The email address format is invalid."
                 e.message?.contains("Password should be at least", ignoreCase = true) == true -> "Password must be at least 6 characters."
-                e.message?.contains("network error", ignoreCase = true) == true -> "Network error. Please check your internet connection."
+                                e.message?.contains("network error", ignoreCase = true) == true -> "Network error. Please check your internet connection."
+                e is FirebaseAuthUserCollisionException ->
+                    "This email already has a PesaTrack account with a different password. Use that password, or tap \"Sign In\" → \"Forgot Password?\" to reset it."
                 else -> e.message ?: "Failed to send verification email."
             }
             Result.failure(Exception(friendlyMsg))
@@ -99,6 +103,25 @@ object FirebaseAuthHelper {
             user.isEmailVerified
         } catch (e: Exception) {
             Log.e(TAG, "Failed to reload user status: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Checks a password against the user's Firebase account.
+     * Used after a reset: the user picks the new password on Firebase's page,
+     * so Firebase is the only place that knows it. Returns false on a wrong
+     * password, no internet, or no answer within 10 seconds.
+     */
+    suspend fun checkPassword(email: String, password: String): Boolean {
+        val firebaseAuth = auth ?: return false
+        return try {
+            withTimeoutOrNull(10_000L) {
+                firebaseAuth.signInWithEmailAndPassword(email, password).await()
+                true
+            } ?: false
+        } catch (e: Exception) {
+            Log.w(TAG, "Firebase password check failed: ${e.javaClass.simpleName}")
             false
         }
     }

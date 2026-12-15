@@ -1,5 +1,3 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -8,27 +6,18 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
-val localProps = Properties().apply {
-    val file = rootProject.file("local.properties")
-    if (file.exists()) {
-        file.inputStream().use { load(it) }
-    }
-}
-val geminiApiKey: String = localProps.getProperty("GEMINI_API_KEY", "")
-
 android {
     namespace = "com.example.pesatrack"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.pesatrack"
+        applicationId = "com.littlepeopleintech.PesaTrack"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "GEMINI_API_KEY", "\"$geminiApiKey\"")
     }
 
     buildTypes {
@@ -95,8 +84,11 @@ dependencies {
     implementation(libs.firebase.auth)
     implementation(libs.kotlinx.coroutines.play.services)
 
-    // Google Gemini AI SDK
-    implementation(libs.google.generativeai)
+    // PesaBot: Gemini through Firebase AI Logic (no API key inside the app)
+    implementation(libs.firebase.ai)
+    // App Check: only the genuine PesaTrack app may call Firebase AI Logic
+    implementation(libs.firebase.appcheck.playintegrity)
+    implementation(libs.firebase.appcheck.debug)
 
     // Test
     testImplementation(libs.junit)

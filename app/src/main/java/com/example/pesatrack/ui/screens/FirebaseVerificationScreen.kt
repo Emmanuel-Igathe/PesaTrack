@@ -12,7 +12,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MarkEmailRead
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
@@ -37,7 +36,6 @@ import kotlinx.coroutines.launch
 fun FirebaseVerificationScreen(
     email: String,
     onVerifiedSuccess: () -> Unit,
-    onUseOtp: () -> Unit,
     onSkip: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -321,22 +319,12 @@ fun FirebaseVerificationScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Haven't received the email? Check your Spam or Junk folder. If delivery is delayed, you can verify via an instant notification code or skip for now.",
+                                                text = "Haven't received the email? Check your Spam, Junk or Promotions folder, or tap Resend. You can also skip for now.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = onUseOtp,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Verify with 6-Digit Code Instead")
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
+                                        Spacer(modifier = Modifier.height(10.dp))
                     TextButton(
                         onClick = onSkip,
                         modifier = Modifier.fillMaxWidth()

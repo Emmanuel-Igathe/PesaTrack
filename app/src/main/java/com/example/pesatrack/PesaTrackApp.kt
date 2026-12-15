@@ -12,6 +12,10 @@ import com.example.pesatrack.data.repository.FinanceRepository
 import com.example.pesatrack.util.VoiceReaderHelper
 import com.example.pesatrack.workers.GoalReminderWorker
 import com.example.pesatrack.workers.MonthlyAuditWorker
+import com.google.firebase.FirebaseApp
+import com.google.firebase.appcheck.FirebaseAppCheck
+import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
+import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
 import java.util.concurrent.TimeUnit
 
 class PesaTrackApp : Application() {
@@ -42,9 +46,30 @@ class PesaTrackApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        setupAppCheck()
         createNotificationChannels()
         setupGoalReminderWorker()
         MonthlyAuditWorker.schedule(this)
+    }
+
+    /**
+     * App Check proves to Firebase that requests (e.g. PesaBot / Firebase AI Logic) come
+     * from the genuine PesaTrack app, so nobody can copy the Firebase config and abuse it.
+     * Debug builds use a debug token (printed in Logcat) that you register once in the
+     * Firebase console; release builds use Google Play Integrity.
+     */
+    private fun setupAppCheck() {
+        try {
+            FirebaseApp.initializeApp(this)
+            val factory = if (BuildConfig.DEBUG) {
+                DebugAppCheckProviderFactory.getInstance()
+            } else {
+                PlayIntegrityAppCheckProviderFactory.getInstance()
+            }
+            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(factory)
+        } catch (e: Exception) {
+            android.util.Log.e("PesaTrackApp", "App Check setup failed", e)
+        }
     }
 
     private fun createNotificationChannels() {

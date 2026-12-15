@@ -1,21 +1,21 @@
 {
   "project_info": {
-    "project_number": "924593860895",
-    "project_id": "pesatrack-9c713",
-    "storage_bucket": "pesatrack-9c713.firebasestorage.app"
+    "project_number": "349591710852",
+    "project_id": "pesatrack-77677",
+    "storage_bucket": "pesatrack-77677.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:924593860895:android:75d6dc3856ef7e53b7402a",
+        "mobilesdk_app_id": "1:349591710852:android:8322c98700b191c1f026d1",
         "android_client_info": {
-          "package_name": "com.example.pesatrack"
+          "package_name": "com.littlepeopleintech.PesaTrack"
         }
       },
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyAiQpFN_OmXaqw5UBVs6xi_53e0bazJrbA"
+          "current_key": "AIzaSyBlXQ59odlN_0i3cx3tAqCECJx7affBZyY"
         }
       ],
       "services": {

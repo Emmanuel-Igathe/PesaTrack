@@ -71,13 +71,9 @@ fun RootNavigation(viewModel: MainViewModel) {
                 authView == "FORGOT_PASSWORD" -> {
                     ForgotPasswordScreen(
                         registeredEmail = userProfile.email,
-                        registeredPhone = userProfile.phoneNumber,
-                        onPasswordResetSuccess = { newPass ->
-                            viewModel.resetPassword(newPass)
-                            currentAuthView = "LOGIN"
-                        },
                         onBackToLogin = {
-                            currentAuthView = "LOGIN"
+                            // No account on this phone yet -> there is nothing to log in to, go to Register
+                            currentAuthView = if (registered) "LOGIN" else "REGISTER"
                         }
                     )
                 }

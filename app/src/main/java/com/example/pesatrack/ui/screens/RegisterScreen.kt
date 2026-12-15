@@ -27,8 +27,6 @@ import com.example.pesatrack.ui.components.PesaTrackLogoIcon
 import com.example.pesatrack.ui.dialogs.CurrencyPickerDialog
 import com.example.pesatrack.ui.theme.AlertRed
 import com.example.pesatrack.ui.theme.EmeraldGreen
-import com.example.pesatrack.util.OtpManager
-import com.example.pesatrack.util.OtpPurpose
 import com.example.pesatrack.util.SecurityUtil
 import kotlinx.coroutines.launch
 
@@ -80,7 +78,6 @@ fun RegisterScreen(
         }
     }
 
-    val context = androidx.compose.ui.platform.LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var verificationMode by remember { mutableStateOf<String?>(null) }
     var isSubmitting by remember { mutableStateOf(false) }
@@ -97,15 +94,6 @@ fun RegisterScreen(
                     password
                 )
             },
-            onUseOtp = {
-                OtpManager.generateAndSendOtp(
-                    context = context,
-                    target = email.trim(),
-                    purpose = OtpPurpose.SIGN_UP_VERIFICATION,
-                    isEmail = true
-                )
-                verificationMode = "OTP"
-            },
             onSkip = {
                 onRegisterSuccess(
                     fullName.trim(),
@@ -113,45 +101,6 @@ fun RegisterScreen(
                     email.trim(),
                     selectedCountry,
                     password
-                )
-            },
-            onBack = {
-                verificationMode = null
-            }
-        )
-        return
-    }
-
-    if (verificationMode == "OTP") {
-        OtpVerificationScreen(
-            destination = email.trim(),
-            isEmail = true,
-            title = "Verify Email Address",
-            onVerify = { enteredOtp ->
-                val isValid = OtpManager.verifyOtp(
-                    target = email.trim(),
-                    purpose = OtpPurpose.SIGN_UP_VERIFICATION,
-                    inputCode = enteredOtp
-                )
-                if (isValid) {
-                    onRegisterSuccess(
-                        fullName.trim(),
-                        phoneNumber.trim(),
-                        email.trim(),
-                        selectedCountry,
-                        password
-                    )
-                    true
-                } else {
-                    false
-                }
-            },
-            onResendOtp = {
-                OtpManager.generateAndSendOtp(
-                    context = context,
-                    target = email.trim(),
-                    purpose = OtpPurpose.SIGN_UP_VERIFICATION,
-                    isEmail = true
                 )
             },
             onBack = {
@@ -404,7 +353,7 @@ fun RegisterScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Submit Button -> Dispatches Firebase Verification Email or fallback OTP
+            // Submit Button -> Creates the Firebase account and sends the verification email
             Button(
                 onClick = {
                     if (isFormValid) {
@@ -419,14 +368,9 @@ fun RegisterScreen(
                             if (result.isSuccess) {
                                 verificationMode = "FIREBASE"
                             } else {
-                                // If Firebase link verification fails or is unavailable, fallback smoothly to OTP
-                                OtpManager.generateAndSendOtp(
-                                    context = context,
-                                    target = email.trim(),
-                                    purpose = OtpPurpose.SIGN_UP_VERIFICATION,
-                                    isEmail = true
-                                )
-                                verificationMode = "OTP"
+                                // Show the real reason (e.g. email already used, no internet)
+                                generalError = result.exceptionOrNull()?.message
+                                    ?: "Could not create your account. Please check your internet and try again."
                             }
                         }
                     } else {

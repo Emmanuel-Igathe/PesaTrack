@@ -16,6 +16,7 @@ import com.example.pesatrack.util.AppLanguages
 import com.example.pesatrack.util.BudgetNotificationHelper
 import com.example.pesatrack.util.CurrencyExchangeHelper
 import com.example.pesatrack.util.ReportExporter
+import com.example.pesatrack.util.FirebaseAuthHelper
 import com.example.pesatrack.util.SecurityUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
@@ -263,20 +264,32 @@ class MainViewModel(
             }
         }
 
-        val storedHash = repository.userPreferences.storedPasswordHashFlow.first()
-        val isValid = withContext(Dispatchers.Default) {
+                val storedHash = repository.userPreferences.storedPasswordHashFlow.first()
+        var isValid = withContext(Dispatchers.Default) {
             SecurityUtil.verifyPassword(inputPassword, storedHash)
+        }
+        // True when the stored hash must be replaced (old format, or the password was reset)
+        var mustSaveNewHash = isValid && SecurityUtil.isLegacyHash(storedHash)
+
+        if (!isValid && profile.email.contains("@")) {
+            // The password may have been reset through Firebase's email link.
+            // Only Firebase knows the new password, so ask it (needs internet).
+            if (FirebaseAuthHelper.checkPassword(profile.email.trim(), inputPassword)) {
+                isValid = true
+                mustSaveNewHash = true
+            }
         }
 
         if (isValid) {
             failedLoginAttempts = 0
             lockoutUntilMillis = 0L
-            if (SecurityUtil.isLegacyHash(storedHash)) {
-                // Silently upgrade an old SHA-256 hash to salted PBKDF2
-                val upgraded = withContext(Dispatchers.Default) { SecurityUtil.hashPassword(inputPassword) }
-                repository.userPreferences.updatePassword(upgraded)
+            if (mustSaveNewHash) {
+                // Store the password on the phone as salted PBKDF2 so the next login works offline
+                val newHash = withContext(Dispatchers.Default) { SecurityUtil.hashPassword(inputPassword) }
+                repository.userPreferences.updatePassword(newHash)
             }
             repository.userPreferences.setLoggedIn(true)
+
         } else {
             registerFailedLogin(now)
         }
@@ -290,15 +303,6 @@ class MainViewModel(
             val backoff = (30_000L shl (failedLoginAttempts - 5).coerceAtMost(5))
                 .coerceAtMost(15 * 60_000L)
             lockoutUntilMillis = now + backoff
-        }
-    }
-
-    fun resetPassword(newPassword: String) {
-        viewModelScope.launch {
-            val newHash = withContext(Dispatchers.Default) { SecurityUtil.hashPassword(newPassword) }
-            repository.userPreferences.updatePassword(newHash)
-            failedLoginAttempts = 0
-            lockoutUntilMillis = 0L
         }
     }
 

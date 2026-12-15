@@ -17,8 +17,7 @@ coil = "2.7.0"
 vico = "2.1.2"
 splashscreen = "1.0.1"
 googleServices = "4.4.2"
-firebaseBom = "33.7.0"
-generativeAi = "0.9.0"
+firebaseBom = "33.16.0"
 
 [libraries]
 # Core
@@ -71,10 +70,10 @@ androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-co
 # Firebase
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
+firebase-ai = { group = "com.google.firebase", name = "firebase-ai" }
+firebase-appcheck-playintegrity = { group = "com.google.firebase", name = "firebase-appcheck-playintegrity" }
+firebase-appcheck-debug = { group = "com.google.firebase", name = "firebase-appcheck-debug" }
 kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version = "1.9.0" }
-
-# Google Gemini AI
-google-generativeai = { group = "com.google.ai.client.generativeai", name = "generativeai", version.ref = "generativeAi" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
