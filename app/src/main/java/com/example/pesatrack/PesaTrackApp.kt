@@ -15,8 +15,6 @@ import com.example.pesatrack.workers.GoalReminderWorker
 import com.example.pesatrack.workers.MonthlyAuditWorker
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
-import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
-import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
 import java.util.concurrent.TimeUnit
 
 class PesaTrackApp : Application() {
@@ -63,12 +61,9 @@ class PesaTrackApp : Application() {
     private fun setupAppCheck() {
         try {
             FirebaseApp.initializeApp(this)
-            val factory = if (BuildConfig.DEBUG) {
-                DebugAppCheckProviderFactory.getInstance()
-            } else {
-                PlayIntegrityAppCheckProviderFactory.getInstance()
-            }
-            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(factory)
+            // AppCheckFactory exists twice: src/debug (debug token) and src/release (Play Integrity).
+            // Gradle compiles only the one that matches the build, so the debug library never ships.
+            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(AppCheckFactory.get())
         } catch (e: Exception) {
             android.util.Log.e("PesaTrackApp", "App Check setup failed", e)
         }

@@ -89,7 +89,8 @@ dependencies {
     implementation(libs.firebase.ai)
     // App Check: only the genuine PesaTrack app may call Firebase AI Logic
     implementation(libs.firebase.appcheck.playintegrity)
-    implementation(libs.firebase.appcheck.debug)
+    // Debug token provider: only in debug builds, never shipped to users
+    debugImplementation(libs.firebase.appcheck.debug)
 
     // Test
     testImplementation(libs.junit)
