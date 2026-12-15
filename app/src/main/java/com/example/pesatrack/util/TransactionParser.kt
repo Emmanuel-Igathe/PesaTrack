@@ -24,13 +24,51 @@ object TransactionParser {
     private const val MP_NAME = """([A-Za-z][A-Za-z0-9 &'.\-]*?)"""
     private const val MP_ID = """(?:\s+\+?[0-9][0-9*]{4,13})?"""   // full, masked or business number
 
+        // ---------- Who may give us transactions (fix tracker step 5) ----------
+
+    /** Chat and social apps: people type "send me Ksh 500" here. Never real receipts. */
+    private val BLOCKED_APP_PACKAGES = listOf(
+        "com.whatsapp", "org.telegram", "org.thunderdog.challegram", "com.facebook",
+        "com.instagram", "com.snapchat", "com.twitter", "com.zhiliaoapp", "com.ss.android",
+        "com.discord", "com.viber", "com.skype", "com.google.android.apps.dynamite", "com.slack"
+    )
+
+    /** Bank, mobile-money, MMF and payment apps: their own notifications are trusted. */
+    private val FINANCIAL_APP_KEYWORDS = listOf(
+        "mpesa", "safaricom", "airtel", "equity", "kcb", "ncba", "coop", "stanbic", "absa",
+        "imbank", "dtb", "familybank", "sidian", "standardchartered", "paypal", "payoneer",
+        "transferwise", "remitly", "worldremit", "sanlam", "britam", "cytonn", "etica", "oldmutual"
+    )
+
+    /** SMS and email apps: trusted only when the SENDER is a known financial sender. */
+    private val SMS_OR_EMAIL_APP_KEYWORDS = listOf(
+        "messaging", "mms", "sms", "truecaller", "android.gm", "mail", "outlook"
+    )
+
     /**
-     * Determines whether the given notification or message might be a financial alert.
+     * Financial sender names, as they appear in an SMS sender ID, email sender or notification title.
+     * Words of 4 letters or fewer must match a whole word ("CIC" yes, "Cicily" no).
+     */
+    private val TRUSTED_SENDER_KEYWORDS = listOf(
+        "mpesa", "fuliza", "mshwari", "airtel", "equity", "kcb", "ncba", "ncbabank", "loop",
+        "coop", "coopbank", "stanbic", "absa", "imbank", "dtb", "familybank", "sidian",
+        "nationalbank", "stanchart", "standardchartered", "sanlam", "cic", "britam", "etica",
+        "cytonn", "oldmutual", "stanlib", "paypal", "payoneer", "wise", "remitly", "worldremit"
+    )
+
+    /** Business short codes such as 40404. Private people do not have them. */
+    private val SHORT_CODE = Regex("""\d{3,6}""")
+
+    /**
+     * Decides whether a message is worth trying to read as a transaction.
+     *
+     * 1. Is the SOURCE trusted? See [isTrustedSource].
+     * 2. Does the text talk about money? (keyword check)
      */
     fun isPotentialFinancialMessage(text: String, title: String? = null, packageName: String? = null): Boolean {
+        if (!isTrustedSource(title, packageName)) return false
+
         val combined = "$title $text".lowercase(Locale.ROOT)
-        
-        // Known financial packages or senders
         val knownKeywords = listOf(
             "confirmed", "ksh", "kes", "debited", "credited", "sent to", "paid to",
             "received from", "trans id", "airtime", "debit alert", "credit alert",
@@ -41,6 +79,55 @@ object TransactionParser {
             "paypal", "payoneer", "pioneer", "wise", "remitly", "worldremit", "upwork", "fiverr"
         )
         return knownKeywords.any { combined.contains(it) }
+    }
+
+    /**
+     * May this app / sender give us transactions?
+     * - SMS inbox scan (no packageName): any business sender ID, never a personal phone number
+     * - WhatsApp, Telegram and other chat apps: never
+     * - Bank / M-PESA / payment apps: always
+     * - SMS and email apps: only when the sender is a known financial sender
+     * - Every other app: never
+     */
+    fun isTrustedSource(title: String?, packageName: String?): Boolean {
+        if (packageName.isNullOrBlank()) {
+            // SMS inbox scan: title is the raw sender address, e.g. "MPESA", "40404" or "+254712345678"
+            val sender = title?.trim().orEmpty()
+            if (sender.isEmpty()) return false
+            return isTrustedSender(sender) || !looksLikePhoneNumber(sender)
+        }
+
+        val pkg = packageName.lowercase(Locale.ROOT)
+        return when {
+            BLOCKED_APP_PACKAGES.any { pkg.startsWith(it) } -> false
+            FINANCIAL_APP_KEYWORDS.any { pkg.contains(it) } -> true
+            SMS_OR_EMAIL_APP_KEYWORDS.any { pkg.contains(it) } -> isTrustedSender(title)
+            else -> false
+        }
+    }
+
+    /** Is this sender a bank, mobile-money, MMF or payment company (or a business short code)? */
+    private fun isTrustedSender(sender: String?): Boolean {
+        if (sender.isNullOrBlank()) return false
+        val trimmed = sender.trim()
+        if (SHORT_CODE.matches(trimmed)) return true
+
+        // "Co-op Bank" -> words [co, op, bank], joined "coopbank"
+        val words = trimmed.lowercase(Locale.ROOT)
+            .split(Regex("[^a-z0-9]+"))
+            .filter { it.isNotEmpty() }
+        val joined = words.joinToString("")
+
+        return TRUSTED_SENDER_KEYWORDS.any { key ->
+            if (key.length <= 4) words.any { it == key || it == key + "bank" }
+            else joined.contains(key)
+        }
+    }
+
+    /** "+254 712 345 678" or "0712345678": a private person, never a genuine M-PESA or bank receipt. */
+    private fun looksLikePhoneNumber(sender: String): Boolean {
+        val digits = sender.replace(Regex("""[\s\-()+]"""), "")
+        return digits.length >= 7 && digits.all { it.isDigit() }
     }
 
     /**

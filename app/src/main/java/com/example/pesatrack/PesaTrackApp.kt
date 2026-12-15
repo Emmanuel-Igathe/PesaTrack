@@ -9,6 +9,7 @@ import androidx.work.*
 import com.example.pesatrack.data.local.database.AppDatabase
 import com.example.pesatrack.data.preferences.UserPreferencesManager
 import com.example.pesatrack.data.repository.FinanceRepository
+import com.example.pesatrack.util.AppLockManager
 import com.example.pesatrack.util.VoiceReaderHelper
 import com.example.pesatrack.workers.GoalReminderWorker
 import com.example.pesatrack.workers.MonthlyAuditWorker
@@ -47,6 +48,7 @@ class PesaTrackApp : Application() {
         super.onCreate()
         instance = this
         setupAppCheck()
+        AppLockManager.init()
         createNotificationChannels()
         setupGoalReminderWorker()
         MonthlyAuditWorker.schedule(this)

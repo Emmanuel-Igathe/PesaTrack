@@ -32,9 +32,12 @@ class TransactionNotificationListenerService : NotificationListenerService() {
         // 1. Ignore notifications from our own app
         if (sbn.packageName == packageName) return
 
+        // 2. Ignore group summaries ("3 new messages"): each real message arrives on its own as well
+        if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+
         val extras = sbn.notification.extras ?: return
 
-        // 2. Extract notification details
+        // 3. Extract notification details
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
@@ -48,7 +51,7 @@ class TransactionNotificationListenerService : NotificationListenerService() {
             else -> return
         }
 
-        // 3. Fast filter to check if message contains financial/transaction keywords
+        // 4. Trusted source (bank/M-PESA app, or SMS/email from a financial sender) + money keywords
         if (!TransactionParser.isPotentialFinancialMessage(content, title, sbn.packageName)) {
             return
         }
@@ -70,20 +73,14 @@ class TransactionNotificationListenerService : NotificationListenerService() {
                     packageName = sbn.packageName
                 ) ?: return@launch
 
-                // Deduplicate using referenceCode or a pseudo-reference based on content
+                // Same key as the SMS import, so a message seen by both is only saved once
                 val refCode = TransactionParser.dedupKey(parsed)
-
-                val alreadyExists = repo.existsDetectedByReference(refCode)
-                if (alreadyExists) {
-                    Log.d(TAG, "Transaction already detected: $refCode")
-                    return@launch
-                }
 
                 val autoRecord = prefs.autoRecordTransactionsFlow.first()
                 val activePeriod = repo.getActivePeriod().firstOrNull()
 
                 if (autoRecord && activePeriod != null) {
-                    // AUTO-RECORD MODE:
+                    // AUTO-RECORD MODE
                     // 1. Resolve Category
                     val categories = repo.getAllCategories().first()
                     val matchedCategory = categories.firstOrNull {
@@ -94,7 +91,28 @@ class TransactionNotificationListenerService : NotificationListenerService() {
 
                     val categoryId = matchedCategory?.id ?: 1L
 
-                    // 2. Insert into main transactions table
+                    // 2. Claim the reference FIRST. The database accepts each referenceCode only once
+                    //    (unique index), so -1 means another copy of this message already got here.
+                    val claimed = repo.insertDetectedTransaction(
+                        DetectedTransactionEntity(
+                            referenceCode = refCode,
+                            sender = parsed.senderName,
+                            rawMessage = parsed.rawMessage,
+                            amount = parsed.amount,
+                            currency = parsed.currency,
+                            type = parsed.type,
+                            suggestedCategoryName = matchedCategory?.name ?: parsed.suggestedCategory,
+                            counterparty = parsed.counterparty,
+                            timestamp = parsed.timestamp,
+                            status = DetectedTransactionEntity.STATUS_APPROVED
+                        )
+                    ) != -1L
+                    if (!claimed) {
+                        Log.d(TAG, "Duplicate ignored: $refCode")
+                        return@launch
+                    }
+
+                    // 3. Only the copy that won the claim records the transaction
                     repo.insertTransaction(
                         TransactionEntity(
                             amount = repo.toHomeCurrency(parsed.amount, parsed.currency),
@@ -108,22 +126,6 @@ class TransactionNotificationListenerService : NotificationListenerService() {
                         )
                     )
 
-                    // 3. Save to detected_transactions with APPROVED status
-                    repo.insertDetectedTransaction(
-                        DetectedTransactionEntity(
-                            referenceCode = refCode,
-                            sender = parsed.senderName,
-                            rawMessage = parsed.rawMessage,
-                            amount = parsed.amount,
-                            currency = parsed.currency,
-                            type = parsed.type,
-                            suggestedCategoryName = matchedCategory?.name ?: parsed.suggestedCategory,
-                            counterparty = parsed.counterparty,
-                            timestamp = parsed.timestamp,
-                            status = DetectedTransactionEntity.STATUS_APPROVED
-                        )
-                    )
-
                     // 4. Notify user that it was automatically recorded
                     val currencySymbol = prefs.currencyCodeFlow.first()
                     BudgetNotificationHelper.sendTransactionDetectedAlert(
@@ -133,9 +135,9 @@ class TransactionNotificationListenerService : NotificationListenerService() {
                     )
 
                 } else {
-                    // REVIEW MODE:
-                    // Save to detected_transactions with PENDING status for user confirmation
-                    repo.insertDetectedTransaction(
+                    // REVIEW MODE: save as PENDING for the user to confirm.
+                    // Same claim rule: -1 means it is already saved, so no second alert.
+                    val claimed = repo.insertDetectedTransaction(
                         DetectedTransactionEntity(
                             referenceCode = refCode,
                             sender = parsed.senderName,
@@ -148,7 +150,11 @@ class TransactionNotificationListenerService : NotificationListenerService() {
                             timestamp = parsed.timestamp,
                             status = DetectedTransactionEntity.STATUS_PENDING
                         )
-                    )
+                    ) != -1L
+                    if (!claimed) {
+                        Log.d(TAG, "Duplicate ignored: $refCode")
+                        return@launch
+                    }
 
                     // Notify user to review and confirm
                     BudgetNotificationHelper.sendTransactionDetectedAlert(

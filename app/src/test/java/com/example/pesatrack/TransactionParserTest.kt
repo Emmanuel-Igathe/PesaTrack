@@ -204,4 +204,57 @@ class TransactionParserTest {
         val r = com.example.pesatrack.util.CurrencyExchangeHelper.convert(10.0, "USD", "KES", rates)
         assertEquals(1290.0, r.convertedAmount, 0.001)
     }
+
+    // ---------- Step 5: trusted senders ----------
+    private val mpesaText = "QK12ABC345 Confirmed. Ksh500.00 sent to JOHN DOE 0712345678 on 15/12/26 at 10:15 AM. New M-PESA balance is Ksh1,000.00."
+
+    @Test
+    fun whatsappChatIsIgnored() {
+        assertFalse(TransactionParser.isPotentialFinancialMessage(mpesaText, "John", "com.whatsapp"))
+    }
+
+    @Test
+    fun mpesaSmsInMessagesAppIsRead() {
+        assertTrue(TransactionParser.isPotentialFinancialMessage(mpesaText, "MPESA", "com.google.android.apps.messaging"))
+    }
+
+    @Test
+    fun fakeMpesaFromPhoneNumberIsIgnored() {
+        assertFalse(TransactionParser.isPotentialFinancialMessage(mpesaText, "+254712345678", "com.google.android.apps.messaging"))
+    }
+
+    @Test
+    fun smsScanAcceptsBusinessSender() {
+        assertTrue(TransactionParser.isPotentialFinancialMessage(mpesaText, "MPESA", null))
+    }
+
+    @Test
+    fun smsScanRejectsPersonalNumber() {
+        assertFalse(TransactionParser.isPotentialFinancialMessage(mpesaText, "0712345678", null))
+    }
+
+    @Test
+    fun bankAppNotificationIsRead() {
+        assertTrue(TransactionParser.isPotentialFinancialMessage("Your account was debited KES 1,200", "Transaction alert", "ke.co.equitybank.oneequity"))
+    }
+
+    @Test
+    fun paypalEmailInGmailIsRead() {
+        assertTrue(TransactionParser.isPotentialFinancialMessage("You received a payment of \$50.00 USD", "PayPal", "com.google.android.gm"))
+    }
+
+    @Test
+    fun friendsEmailIsIgnored() {
+        assertFalse(TransactionParser.isPotentialFinancialMessage("Here is the Ksh 500 for lunch", "John Kamau", "com.google.android.gm"))
+    }
+
+    @Test
+    fun contactWithBankLikeNameIsNotTrusted() {
+        assertFalse(TransactionParser.isPotentialFinancialMessage(mpesaText, "Cicily", "com.samsung.android.messaging"))
+    }
+
+    @Test
+    fun shortCodeSenderIsTrusted() {
+        assertTrue(TransactionParser.isPotentialFinancialMessage(mpesaText, "40404", "com.samsung.android.messaging"))
+    }
 }

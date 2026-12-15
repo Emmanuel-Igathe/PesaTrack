@@ -18,6 +18,7 @@ import com.example.pesatrack.util.CurrencyExchangeHelper
 import com.example.pesatrack.util.ReportExporter
 import com.example.pesatrack.util.FirebaseAuthHelper
 import com.example.pesatrack.util.SecurityUtil
+import com.example.pesatrack.util.AppLockManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -65,8 +66,9 @@ class MainViewModel(
     val isRegistered: StateFlow<Boolean> = repository.userPreferences.isRegisteredFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    val isLoggedIn: StateFlow<Boolean> = repository.userPreferences.isLoggedInFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    // Unlocked only after a successful login in THIS session (kept in memory, never saved),
+    // so PesaTrack asks for the password every time it starts or after 1 min in the background.
+    val isLoggedIn: StateFlow<Boolean> = AppLockManager.isUnlocked
 
     val currencyCode: StateFlow<String> = repository.userPreferences.currencyCodeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "KES")
@@ -241,6 +243,8 @@ class MainViewModel(
                 currencyCode = currency.code,
                 passwordHash = hash
             )
+            // Just created the account: let them straight in this time
+            AppLockManager.unlock()
         }
     }
 
@@ -289,6 +293,7 @@ class MainViewModel(
                 repository.userPreferences.updatePassword(newHash)
             }
             repository.userPreferences.setLoggedIn(true)
+            AppLockManager.unlock()
 
         } else {
             registerFailedLogin(now)
@@ -307,6 +312,7 @@ class MainViewModel(
     }
 
     fun logout() {
+        AppLockManager.lock()
         viewModelScope.launch {
             repository.userPreferences.setLoggedIn(false)
         }
@@ -789,64 +795,50 @@ class MainViewModel(
 
                 for (parsed in scanResult.transactions) {
                     val refCode = com.example.pesatrack.util.TransactionParser.dedupKey(parsed)
-
-                    // Deduplicate
-                    if (!repository.existsDetectedByReference(refCode)) {
-                        val txPeriod = repository.getPeriodForDate(parsed.timestamp)
-                        val targetCategory = categories.value.firstOrNull {
-                            it.name.equals(parsed.suggestedCategory, ignoreCase = true)
-                        } ?: categories.value.firstOrNull {
-                            if (parsed.type == "INCOME") it.type == "INCOME" else it.type == "EXPENSE"
-                        }
-                        val catId = targetCategory?.id ?: 1L
-
-                        if (autoRecord && txPeriod != null) {
-                            // Directly record to transactions
-                            repository.insertTransaction(
-                                TransactionEntity(
-                                    amount = repository.toHomeCurrency(parsed.amount, parsed.currency),
-                                    type = parsed.type,
-                                    categoryId = catId,
-                                    description = "${parsed.counterparty} (${parsed.senderName})",
-                                    date = parsed.timestamp,
-                                    periodId = txPeriod.id,
-                                    originalAmount = parsed.amount,
-                                    originalCurrency = parsed.currency
-                                )
-                            )
-                            repository.insertDetectedTransaction(
-                                DetectedTransactionEntity(
-                                    referenceCode = refCode,
-                                    sender = parsed.senderName,
-                                    rawMessage = parsed.rawMessage,
-                                    amount = parsed.amount,
-                                    currency = parsed.currency,
-                                    type = parsed.type,
-                                    suggestedCategoryName = targetCategory?.name ?: parsed.suggestedCategory,
-                                    counterparty = parsed.counterparty,
-                                    timestamp = parsed.timestamp,
-                                    status = DetectedTransactionEntity.STATUS_APPROVED
-                                )
-                            )
-                        } else {
-                            // Queue for user review
-                            repository.insertDetectedTransaction(
-                                DetectedTransactionEntity(
-                                    referenceCode = refCode,
-                                    sender = parsed.senderName,
-                                    rawMessage = parsed.rawMessage,
-                                    amount = parsed.amount,
-                                    currency = parsed.currency,
-                                    type = parsed.type,
-                                    suggestedCategoryName = targetCategory?.name ?: parsed.suggestedCategory,
-                                    counterparty = parsed.counterparty,
-                                    timestamp = parsed.timestamp,
-                                    status = DetectedTransactionEntity.STATUS_PENDING
-                                )
-                            )
-                        }
-                        importedCount++
+                    val txPeriod = repository.getPeriodForDate(parsed.timestamp)
+                    val targetCategory = categories.value.firstOrNull {
+                        it.name.equals(parsed.suggestedCategory, ignoreCase = true)
+                    } ?: categories.value.firstOrNull {
+                        if (parsed.type == "INCOME") it.type == "INCOME" else it.type == "EXPENSE"
                     }
+                    val catId = targetCategory?.id ?: 1L
+                    val recordNow = autoRecord && txPeriod != null
+
+                    // Claim the reference FIRST. The database accepts each referenceCode only once,
+                    // so -1 means it is already saved (maybe the notification reader got it a moment ago).
+                    val claimed = repository.insertDetectedTransaction(
+                        DetectedTransactionEntity(
+                            referenceCode = refCode,
+                            sender = parsed.senderName,
+                            rawMessage = parsed.rawMessage,
+                            amount = parsed.amount,
+                            currency = parsed.currency,
+                            type = parsed.type,
+                            suggestedCategoryName = targetCategory?.name ?: parsed.suggestedCategory,
+                            counterparty = parsed.counterparty,
+                            timestamp = parsed.timestamp,
+                            status = if (recordNow) DetectedTransactionEntity.STATUS_APPROVED
+                                     else DetectedTransactionEntity.STATUS_PENDING
+                        )
+                    ) != -1L
+                    if (!claimed) continue
+
+                    // Auto-record: only the copy that won the claim adds the transaction
+                    if (autoRecord && txPeriod != null) {
+                        repository.insertTransaction(
+                            TransactionEntity(
+                                amount = repository.toHomeCurrency(parsed.amount, parsed.currency),
+                                type = parsed.type,
+                                categoryId = catId,
+                                description = "${parsed.counterparty} (${parsed.senderName})",
+                                date = parsed.timestamp,
+                                periodId = txPeriod.id,
+                                originalAmount = parsed.amount,
+                                originalCurrency = parsed.currency
+                            )
+                        )
+                    }
+                    importedCount++
                 }
                 onResult(scanResult.totalScanned, importedCount)
             } catch (e: Exception) {
