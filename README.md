@@ -1,156 +1,205 @@
-# 📱 PesaTrack — Automated Smart Financial Tracker
+# 📱 PesaTrack: Automated Smart Financial Tracker
 
 <p align="center">
-  <img src="app/src/main/res/drawable/ic_launcher_foreground.xml" width="120" height="120" alt="PesaTrack Logo" />
+  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp" width="120" height="120" alt="PesaTrack logo" />
 </p>
 
 <p align="center">
-  <b>Effortless financial clarity, built for mobile money and modern banking ecosystems.</b>
+  <b>Your money, tracked automatically. Built for M-PESA, Kenyan banks and modern mobile money.</b>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android-green?logo=android" alt="Android" />
-  <img src="https://img.shields.io/badge/Language-Kotlin%202.1.0-purple?logo=kotlin" alt="Kotlin" />
+  <img src="https://img.shields.io/badge/Kotlin-2.1.0-purple?logo=kotlin" alt="Kotlin" />
   <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-blue?logo=jetpackcompose" alt="Jetpack Compose" />
-  <img src="https://img.shields.io/badge/Database-Room%20(SQLite)-red" alt="Room" />
-  <img src="https://img.shields.io/badge/Auth-Firebase%20Authentication-orange?logo=firebase" alt="Firebase Auth" />
+  <img src="https://img.shields.io/badge/Database-Room-red" alt="Room" />
+  <img src="https://img.shields.io/badge/Firebase-Auth%20%7C%20AI%20Logic%20%7C%20App%20Check-orange?logo=firebase" alt="Firebase" />
+  <img src="https://img.shields.io/badge/AI-Gemini-4285F4?logo=googlegemini" alt="Gemini" />
   <img src="https://img.shields.io/badge/Min%20SDK-26%20(Android%208.0)-brightgreen" alt="Min SDK" />
 </p>
 
 ---
 
-## 💡 About PesaTrack
+## 💡 About
 
-Manual expense tracking is time-consuming and often abandoned within days. **PesaTrack** solves this by listening to incoming financial notifications and scanning transaction SMS receipts automatically on-device.
+Most people give up on expense tracking within days because typing every purchase is tedious. **PesaTrack** removes the typing. It reads the transaction messages your phone already receives (M-PESA, Airtel Money, banks, PayPal and others), records each one, sorts it into a category and shows you where your money is going.
 
-From local East African mobile money (M-PESA, Airtel Money, local commercial banks, and Money Market Funds) to global freelance gateways (PayPal, Payoneer, Wise), PesaTrack parses transactions, automatically categorizes them, and provides immediate visual feedback on spending habits without ever compromising private banking credentials.
-
----
-
-## ✨ Key Features
-
-### ⚡ Automated Financial Parser & Inbox Scanner
-- **Real-Time Notification Listener:** Intercepts incoming transaction notifications (`NotificationListenerService`) and extracts transaction details in the background.
-- **Bulk SMS Inbox Scanner:** One-click scan of existing SMS messages (`Telephony.Sms`) to populate historical financial records.
-- **Multi-Platform Support:**
-  - **Mobile Wallets:** Safaricom M-PESA (Send Money, Paybill, Till/Buy Goods, Pochi la Biashara), Airtel Money.
-  - **Commercial Banks:** Equity Bank, KCB, NCBA, Stanbic, Co-op Bank, and generic bank alerts.
-  - **Investments & MMFs:** Sanlam, CIC, Britam, Genghis, Standard Investment Bank, etc.
-  - **International Payments:** PayPal, Payoneer, Wise, Remitly, WorldRemit.
-- **Interactive Manual Dialog:** Paste and test any custom transaction message for instant parsing preview and logging.
-
-### 📊 Real-Time Financial Visualizations
-- **Dynamic Donut Balance Chart:** High-performance Canvas-based donut chart displaying income vs. expenses with center balance indicators.
-- **Multi-Period Filtering:** Filter expenditures across custom date ranges, weekly, monthly, quarterly, or yearly views.
-- **Smart Categorization:** Auto-detects transaction category (Groceries, Utilities, Salary, Transfer, Entertainment, etc.) with customizable rules.
-
-### 🎯 Budget Limits & Goal Management
-- **Budget Alerts:** Define spending thresholds per category and receive notifications when nearing limits.
-- **Savings Goals:** Set milestone targets and monitor your progress toward long-term savings.
-
-### 🔐 Secure Multi-Tier Authentication
-- **Username / Email + Password Login:** Clean, simplified login flow.
-- **Firebase Email Verification:** Automated Google verification links for account security.
-- **Multi-Tier Fallbacks:** Instant 6-digit notification OTP code and a guest "Skip" mode for friction-free onboarding.
-- **Forgot Password Workflow:** Self-serve email link dispatch with secure password reset screens.
-
-### 🎨 Brand Identity
-- **Custom Launcher Icon:** Hexagonal dark emerald branding with adaptive icon support on Android 8.0+.
-- **Material 3 Theming:** Full dark/light system adaptation with custom color palettes (`EmeraldGreen`, `AlertRed`, `IncomeBlue`).
+It also includes **PesaBot**, an AI money coach that answers questions using your own spending summary, and tools built for Kenyan users, such as an M-PESA and bank fee calculator and Money Market Fund (MMF) growth projections.
 
 ---
 
-## 🛠️ Architecture & Tech Stack
+## ✨ Features
 
-PesaTrack follows the **Modern Android Architecture** guidelines recommended by Google:
+### ⚡ Automatic transaction capture
+- **Live notification reader:** picks up new transaction notifications in the background (`NotificationListenerService`). Only messages from financial apps and senders are read; chats and other notifications are ignored.
+- **SMS history import:** scan your existing SMS inbox once to fill in past transactions, keeping each message's original date.
+- **Duplicate protection:** the same transaction arriving by SMS and by notification is only recorded once.
+- **Supported sources:**
+  - **Mobile money:** Safaricom M-PESA (Send Money, Paybill, Buy Goods/Till, Pochi la Biashara, withdrawals, Fuliza, M-Shwari), Airtel Money
+  - **Banks:** Equity, KCB, NCBA, Co-op, Stanbic and generic bank alerts
+  - **Investments and MMFs:** Sanlam, CIC, Britam, Genghis and others
+  - **International:** PayPal, Payoneer, Wise, Remitly, WorldRemit
+- **Manual test tool:** paste any transaction message to preview how it will be read before saving it.
 
-- **UI Layer:** 100% Declarative UI with **Jetpack Compose** & **Material 3**.
-- **Architecture Pattern:** **MVVM (Model-View-ViewModel)** with Repository pattern for clean separation of concerns.
-- **Local Database:** **Room Database** with Kotlin Symbol Processing (**KSP**) for local-first, privacy-respecting storage.
-- **Preferences:** **Jetpack DataStore** (Preferences) for type-safe key-value configurations.
-- **Asynchrony:** Kotlin **Coroutines** & **StateFlow/SharedFlow** for reactive UI pipelines.
-- **Background Tasks:** Android **WorkManager** for scheduled background checks and budget threshold notifications.
-- **Cloud Authentication:** **Firebase Authentication** for account verification and password recovery.
+### 💱 Multi-currency
+- Each transaction stores its own currency.
+- Totals are converted to your chosen display currency using live exchange rates (cached for offline use).
+
+### 📊 Dashboard and reports
+- Income vs expenses donut chart with your balance in the centre.
+- Filter by week, month, quarter, year or a custom date range.
+- Automatic categories (Food, Transport, Utilities, Salary, Transfers and more), which you can edit.
+- **PDF monthly statements** and shareable text reports.
+
+### 🎯 Budgets and goals
+- Spending limits per category, with a notification when you get close.
+- Savings goals with progress tracking and reminders.
+- Recurring expenses such as rent and subscriptions.
+- **MMF growth projections:** see how regular contributions could grow over time.
+- End-of-month financial health check, run automatically.
+
+### 🧮 Fee calculator
+- Works out the charges before you send: M-PESA send money, Paybill, agent and ATM withdrawals, Equity and NCBA to M-PESA, and PesaLink.
+
+### 🤖 PesaBot AI advisor
+- Chat with a personal finance coach powered by **Google Gemini** through **Firebase AI Logic**.
+- Answers are based on your current income, expenses, top categories and goals.
+- Understands Kenyan money: M-PESA, Fuliza, SACCOs, chamas and MMFs.
+- Replies in the app language you choose.
+- No API key is stored in the app. Requests go through Firebase and are protected by **App Check**.
+
+### 🌍 Languages and accessibility
+- 8 languages: English, Kiswahili, Français, Afrikaans, Español, Italiano, Deutsch and العربية (with right-to-left layout).
+- **Voice reader** that reads figures and summaries aloud using Android text-to-speech.
+
+### 🔐 Account security
+- Email and password sign-up with **Firebase email verification**.
+- **Forgot password** through a Firebase reset link sent to your registered email.
+- Passwords stored on the device are hashed with **PBKDF2-SHA256** (120,000 iterations, random salt).
+- Sign-in lockout after repeated wrong attempts.
 
 ---
 
-## 📁 Project Structure
+## 🛠️ Architecture and tech stack
+
+| Area | Technology |
+|---|---|
+| Language | Kotlin 2.1 |
+| UI | Jetpack Compose, Material 3 |
+| Architecture | MVVM with a repository layer |
+| Local storage | Room (SQLite) with KSP, Jetpack DataStore |
+| Async | Kotlin Coroutines, StateFlow |
+| Background work | WorkManager |
+| Authentication | Firebase Authentication |
+| AI | Firebase AI Logic (Gemini Developer API) |
+| API protection | Firebase App Check (Play Integrity in release, debug provider in debug) |
+| Build | Gradle (Kotlin DSL) with a version catalog, AGP 8.7 |
+
+---
+
+## 📁 Project structure
 
 ```text
 com.example.pesatrack/
 ├── data/
 │   ├── local/
-│   │   ├── dao/             # Room Data Access Objects
-│   │   ├── entity/          # Database entities (Transaction, Category, Budget, Goal)
-│   │   └── PesaTrackDatabase.kt
-│   ├── preferences/         # UserPreferences (DataStore)
-│   └── repository/          # Repository implementations
+│   │   ├── dao/              # Room data access objects
+│   │   ├── entity/           # Transactions, categories, budgets, goals, recurring expenses
+│   │   └── database/         # AppDatabase and migrations
+│   ├── preferences/          # User settings (DataStore)
+│   └── repository/           # FinanceRepository
+├── di/                       # App-wide dependencies
 ├── services/
-│   └── TransactionNotificationListenerService.kt # System notification observer
+│   └── TransactionNotificationListenerService.kt   # Live notification reader
 ├── ui/
-│   ├── components/          # Reusable Compose widgets (Charts, Logo, Buttons)
-│   ├── dialogs/             # Message parser and review dialogs
-│   ├── navigation/          # Compose Navigation routes & graph
-│   ├── screens/             # Screens (Dashboard, Reports, Goals, Login, Register, etc.)
-│   └── theme/               # Material 3 colors, shapes, typography
+│   ├── components/           # Charts, logo, shared widgets
+│   ├── dialogs/              # Message reader and other dialogs
+│   ├── navigation/           # App navigation
+│   ├── screens/              # Dashboard, History, Goals, Reports, Advisor, Budget, Calculator, Login...
+│   ├── theme/                # Colours, typography
+│   └── viewmodel/            # MainViewModel
 ├── util/
-│   ├── TransactionParser.kt # Regex engines for M-PESA, Banks, PayPal, Payoneer
-│   ├── SmsInboxScanner.kt   # System SMS content resolver reader
-│   ├── FirebaseAuthHelper.kt# Google Firebase Auth wrapper
-│   └── EmailService.kt      # Branded HTML email templates
-└── viewmodel/               # MainViewModel and shared UI state logic
+│   ├── TransactionParser.kt       # Reads M-PESA, bank and payment messages
+│   ├── SmsInboxScanner.kt         # Imports SMS history
+│   ├── GeminiAdvisorService.kt    # PesaBot (Firebase AI Logic)
+│   ├── FirebaseAuthHelper.kt      # Sign-up, verification, password reset
+│   ├── SecurityUtil.kt            # Password hashing
+│   ├── TariffHelper.kt            # Fee calculator
+│   ├── CurrencyExchangeHelper.kt  # Exchange rates
+│   ├── SavingsGrowthHelper.kt     # MMF projections
+│   └── PdfReportGenerator.kt      # PDF statements
+├── viewmodel/                # ChatViewModel (PesaBot)
+└── workers/                  # Monthly audit and goal reminders
 ```
 
 ---
 
-## 🚀 Getting Started
+## 🚀 Getting started
 
-### Prerequisites
-- Android Studio Ladybug / Meerkat (or newer)
-- Android SDK 35 (Compile SDK: 35, Min SDK: 26)
-- JDK 17 / JDK 21
+### Requirements
+- Android Studio Ladybug or newer
+- JDK 17
+- Android SDK 35 (min SDK 26, Android 8.0)
+- A Firebase project (free Spark plan is enough)
 
-### Installation & Setup
+### Setup
 
-1. **Clone the repository:**
+1. **Clone the repository**
    ```bash
-   git clone https://github.com/your-username/PesaTrack.git
+   git clone https://github.com/Emmanuel-Igathe/PesaTrack.git
    cd PesaTrack
    ```
 
-2. **Add Firebase Configuration:**
-   - Create a project on the [Firebase Console](https://console.firebase.google.com).
-   - Enable **Authentication** (Email/Password).
-   - Register an Android app with package name `com.example.pesatrack`.
-   - Download `google-services.json` and place it in the `app/` folder:
-     ```text
-     app/google-services.json
-     ```
+2. **Connect Firebase**
+   - Create a project in the [Firebase Console](https://console.firebase.google.com).
+   - Add an Android app with the package name **`com.littlepeopleintech.PesaTrack`**.
+   - Download `google-services.json` and place it in the `app/` folder.
+   - **Authentication** → Sign-in method → enable **Email/Password**.
+   - **AI Logic** → get started with the **Gemini Developer API**.
+   - **App Check** → register the app with **Play Integrity** (needed for release builds).
 
-3. **Build the Application:**
+3. **Allow your debug build through App Check**
+   - Run the app once in debug mode and open Logcat.
+   - Search for `DebugAppCheckProvider` and copy the debug secret it prints.
+   - In Firebase, go to **App Check** → **Apps** → ⋮ → **Manage debug tokens** and add it.
+
+4. **Build and run**
    ```bash
-   ./gradlew assembleDebug
+   ./gradlew installDebug
    ```
-   The APK will be generated at:
-   ```text
-   app/build/outputs/apk/debug/app-debug.apk
-   ```
+   Or press **Run** in Android Studio with your phone connected over USB (USB debugging on).
 
-4. **Run on Device / Emulator:**
-   - Connect your Android device (USB Debugging enabled).
-   - Press **Run** (`Shift + F10`) in Android Studio.
+> No Gemini API key is needed in `local.properties`. PesaBot authenticates through Firebase.
 
 ---
 
-## 🔒 Permissions & Privacy
+## 🔒 Permissions and privacy
 
-PesaTrack is designed with privacy as the core foundation:
-- **`READ_SMS`** & **`BIND_NOTIFICATION_LISTENER_SERVICE`**: Used strictly on-device to capture financial notifications and receipts.
-- **No Private Data Uploads**: Financial transactions, balances, and SMS text remain strictly inside the local SQLite/Room database on the user's device.
-- **No Bank Credentials**: PesaTrack never asks for PINs, banking passwords, or account numbers.
+| Permission | Why it's needed |
+|---|---|
+| `READ_SMS` | Import past transaction messages, only when you choose to |
+| Notification access | Record new transactions as they arrive |
+| `POST_NOTIFICATIONS` | Budget alerts, goal reminders, monthly check |
+| `INTERNET` | Sign-in, PesaBot, exchange rates |
+
+**What stays on your phone:** all transactions, balances and message text are stored only in the app's local database.
+
+**What leaves your phone:**
+- **Firebase Authentication:** your email address and password, to create and verify your account.
+- **PesaBot (Google Gemini via Firebase):** when you chat, your question plus a short summary of your finances (totals, top categories, goals) is sent so the answer can be personal. Raw SMS messages are never sent.
+- **Exchange rates:** fetched from a public rates service; no personal data is sent.
+
+PesaTrack never asks for your M-PESA PIN, bank passwords or card numbers.
 
 ---
 
-## 📄 License
+## 🗺️ Roadmap
+- Profile page (view, edit and delete your account)
+- Streaming PesaBot replies for faster responses
+- Play Store release
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+---
+
+## 👤 Author
+
+**Emmanuel Igathe** ([@Emmanuel-Igathe](https://github.com/Emmanuel-Igathe))
