@@ -18,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,6 +73,13 @@ fun DashboardScreen(
     val netBalance = totalIncome - totalExpenses
     val budgetLimit = period?.totalIncome ?: 0.0
     val budgetSpentRatio = if (budgetLimit > 0) (totalExpenses / budgetLimit).toFloat().coerceIn(0f, 1f) else 0f
+    // Every time Home comes on screen (app opened,or you come back to it): quietly catch up on new sms
+
+    val context = LocalContext.current
+    LifecycleResumeEffect(Unit) {
+        viewModel.autoScanInBackground(context)
+        onPauseOrDispose {}
+    }
 
     val dateFormat = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
 

@@ -894,10 +894,20 @@ fun BudgetCustomizationScreen(viewModel: MainViewModel) {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Switch(
+                               
+                                                             Switch(
                                     checked = notificationReaderEnabled,
-                                    onCheckedChange = { viewModel.setNotificationReaderEnabled(it) }
-                                )
+                                    onCheckedChange = { enabled ->
+                                        viewModel.setNotificationReaderEnabled(enabled)
+                                        if (enabled) {
+                                            if (SmsInboxScanner.hasPermission(context)) {
+                                                viewModel.autoScanInBackground(context, force = true)
+                                            } else {
+                                                smsPermissionLauncher.launch(android.Manifest.permission.READ_SMS)
+                                            }
+                                        }
+                                    }
+                                )  
                             }
 
                             HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))

@@ -19,6 +19,8 @@ import com.example.pesatrack.util.ReportExporter
 import com.example.pesatrack.util.FirebaseAuthHelper
 import com.example.pesatrack.util.SecurityUtil
 import com.example.pesatrack.util.AppLockManager
+import com.example.pesatrack.util.SmsAutoImporter
+import com.example.pesatrack.util.SmsInboxScanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -795,65 +797,15 @@ class MainViewModel(
     var isScanningSms = MutableStateFlow(false)
         private set
 
-    fun scanAndImportDeviceMessages(
+       fun scanAndImportDeviceMessages(
         context: Context,
         onResult: (scanned: Int, imported: Int) -> Unit
     ) {
         viewModelScope.launch {
             isScanningSms.value = true
             try {
-                val scanResult = com.example.pesatrack.util.SmsInboxScanner.scanInbox(context)
-                var importedCount = 0
-                val autoRecord = autoRecordEnabled.value
-
-                for (parsed in scanResult.transactions) {
-                    val refCode = com.example.pesatrack.util.TransactionParser.dedupKey(parsed)
-                    val txPeriod = repository.getPeriodForDate(parsed.timestamp)
-                    val targetCategory = categories.value.firstOrNull {
-                        it.name.equals(parsed.suggestedCategory, ignoreCase = true)
-                    } ?: categories.value.firstOrNull {
-                        if (parsed.type == "INCOME") it.type == "INCOME" else it.type == "EXPENSE"
-                    }
-                    val catId = targetCategory?.id ?: 1L
-                    val recordNow = autoRecord && txPeriod != null
-
-                    // Claim the reference FIRST. The database accepts each referenceCode only once,
-                    // so -1 means it is already saved (maybe the notification reader got it a moment ago).
-                    val claimed = repository.insertDetectedTransaction(
-                        DetectedTransactionEntity(
-                            referenceCode = refCode,
-                            sender = parsed.senderName,
-                            rawMessage = parsed.rawMessage,
-                            amount = parsed.amount,
-                            currency = parsed.currency,
-                            type = parsed.type,
-                            suggestedCategoryName = targetCategory?.name ?: parsed.suggestedCategory,
-                            counterparty = parsed.counterparty,
-                            timestamp = parsed.timestamp,
-                            status = if (recordNow) DetectedTransactionEntity.STATUS_APPROVED
-                                     else DetectedTransactionEntity.STATUS_PENDING
-                        )
-                    ) != -1L
-                    if (!claimed) continue
-
-                    // Auto-record: only the copy that won the claim adds the transaction
-                    if (autoRecord && txPeriod != null) {
-                        repository.insertTransaction(
-                            TransactionEntity(
-                                amount = repository.toHomeCurrency(parsed.amount, parsed.currency),
-                                type = parsed.type,
-                                categoryId = catId,
-                                description = "${parsed.counterparty} (${parsed.senderName})",
-                                date = parsed.timestamp,
-                                periodId = txPeriod.id,
-                                originalAmount = parsed.amount,
-                                originalCurrency = parsed.currency
-                            )
-                        )
-                    }
-                    importedCount++
-                }
-                onResult(scanResult.totalScanned, importedCount)
+                val result = SmsAutoImporter.importFromInbox(context.applicationContext)
+                onResult(result.scanned, result.imported.size)
             } catch (e: Exception) {
                 onResult(0, 0)
             } finally {
@@ -861,6 +813,31 @@ class MainViewModel(
             }
         }
     }
+
+    /** When the last automatic scan ran, so opening Home many times doesn't rescan every time. */
+    private var lastAutoScanAt = 0L
+
+    /**
+     * Silent scan with no spinner and no message. Runs when the app opens (if the Message Listener
+     * is on) and right after the user switches the Message Listener on (force = true).
+     */
+    fun autoScanInBackground(context: Context, force: Boolean = false) {
+        if (!SmsInboxScanner.hasPermission(context)) return
+        if (isScanningSms.value) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastAutoScanAt < 60_000L) return
+        lastAutoScanAt = now
+
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            if (!force && !repository.userPreferences.notificationReaderEnabledFlow.first()) return@launch
+            runCatching {
+                SmsAutoImporter.importFromInbox(appContext, maxMessages = if (force) 1000 else 200)
+            }
+        }
+    }
+        
+    
 
     fun parseAndProcessMessage(rawText: String): Boolean {
         val parsed = com.example.pesatrack.util.TransactionParser.parse(rawText) ?: return false

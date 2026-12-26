@@ -106,6 +106,12 @@ object TransactionParser {
         }
     }
 
+    /** Default SMS apps (Samsung Messages, Google Messages, Truecaller...). Their real text is in the SMS inbox. */
+    fun isSmsApp(packageName: String?): Boolean {
+        val pkg = packageName?.lowercase(Locale.ROOT) ?: return false
+        return listOf("messaging", "mms", "sms", "truecaller").any { pkg.contains(it) }
+    }
+
     /** Is this sender a bank, mobile-money, MMF or payment company (or a business short code)? */
     private fun isTrustedSender(sender: String?): Boolean {
         if (sender.isNullOrBlank()) return false

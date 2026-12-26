@@ -8,11 +8,14 @@ import com.example.pesatrack.PesaTrackApp
 import com.example.pesatrack.data.local.entity.DetectedTransactionEntity
 import com.example.pesatrack.data.local.entity.TransactionEntity
 import com.example.pesatrack.util.BudgetNotificationHelper
+import com.example.pesatrack.util.SmsAutoImporter
+import com.example.pesatrack.util.SmsInboxScanner
 import com.example.pesatrack.util.TransactionParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
@@ -23,6 +26,10 @@ class TransactionNotificationListenerService : NotificationListenerService() {
 
     companion object {
         private const val TAG = "PesaTrackNotifService"
+        /** Give the SMS app a moment to save the message into the inbox before we read it. */
+        private const val SMS_SAVE_DELAY_MS = 2_000L
+        /** Only alert for messages from the last 10 minutes, never for old ones found on the way. */
+        private const val RECENT_WINDOW_MS = 10 * 60 * 1000L
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -35,9 +42,16 @@ class TransactionNotificationListenerService : NotificationListenerService() {
         // 2. Ignore group summaries ("3 new messages"): each real message arrives on its own as well
         if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
 
+        // 3. SMS app (Truecaller, Samsung Messages...): its notification text is often shortened or
+        //    reformatted, so use it only as a signal and read the REAL SMS from the inbox instead.
+        if (TransactionParser.isSmsApp(sbn.packageName) && SmsInboxScanner.hasPermission(applicationContext)) {
+            importLatestSms()
+            return
+        }
+
         val extras = sbn.notification.extras ?: return
 
-        // 3. Extract notification details
+        // 4. Extract notification details
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
@@ -51,7 +65,7 @@ class TransactionNotificationListenerService : NotificationListenerService() {
             else -> return
         }
 
-        // 4. Trusted source (bank/M-PESA app, or SMS/email from a financial sender) + money keywords
+        // 5. Trusted source (bank/M-PESA app, or SMS/email from a financial sender) + money keywords
         if (!TransactionParser.isPotentialFinancialMessage(content, title, sbn.packageName)) {
             return
         }
@@ -127,10 +141,9 @@ class TransactionNotificationListenerService : NotificationListenerService() {
                     )
 
                     // 4. Notify user that it was automatically recorded
-                    val currencySymbol = prefs.currencyCodeFlow.first()
                     BudgetNotificationHelper.sendTransactionDetectedAlert(
                         context = applicationContext,
-                        title = "PesaTrack: Auto-Recorded $currencySymbol ${parsed.amount}",
+                        title = "PesaTrack: Auto-Recorded ${parsed.currency} ${parsed.amount}",
                         message = "${parsed.type.lowercase().replaceFirstChar { it.uppercase() }}: ${parsed.counterparty} categorized under ${matchedCategory?.name ?: "General"}."
                     )
 
@@ -166,6 +179,41 @@ class TransactionNotificationListenerService : NotificationListenerService() {
 
             } catch (e: Exception) {
                 Log.e(TAG, "Error processing transaction notification", e)
+            }
+        }
+    }
+
+    /** A new SMS arrived: read the newest inbox messages and import any new transactions. */
+    private fun importLatestSms() {
+        serviceScope.launch {
+            try {
+                val prefs = PesaTrackApp.instance.userPreferences
+                if (!prefs.notificationReaderEnabledFlow.first()) return@launch
+
+                delay(SMS_SAVE_DELAY_MS)
+                val result = SmsAutoImporter.importFromInbox(applicationContext, maxMessages = 30)
+                Log.d(TAG, "SMS arrived: imported ${result.imported.size} new transaction(s)")
+
+                val now = System.currentTimeMillis()
+                for (item in result.imported) {
+                    if (now - item.parsed.timestamp > RECENT_WINDOW_MS) continue
+                    val p = item.parsed
+                    if (item.recorded) {
+                        BudgetNotificationHelper.sendTransactionDetectedAlert(
+                            context = applicationContext,
+                            title = "PesaTrack: Auto-Recorded ${p.currency} ${p.amount}",
+                            message = "${p.type.lowercase().replaceFirstChar { it.uppercase() }}: ${p.counterparty} categorized under ${item.categoryName ?: "General"}."
+                        )
+                    } else {
+                        BudgetNotificationHelper.sendTransactionDetectedAlert(
+                            context = applicationContext,
+                            title = "New Transaction Detected (${p.currency} ${p.amount})",
+                            message = "${p.senderName}: ${p.counterparty} (${p.suggestedCategory}). Tap to review and confirm."
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error importing SMS from inbox", e)
             }
         }
     }
