@@ -29,6 +29,8 @@ import com.example.pesatrack.ui.components.SmartAlertBanner
 import com.example.pesatrack.ui.components.StatCard
 import com.example.pesatrack.ui.components.getCategoryIcon
 import com.example.pesatrack.ui.components.splitTransactionDescription
+import com.example.pesatrack.ui.components.TransactionAmount
+import com.example.pesatrack.ui.components.transactionColor
 import com.example.pesatrack.ui.dialogs.AddGoalDialog
 import com.example.pesatrack.ui.dialogs.AddTransactionDialog
 import com.example.pesatrack.ui.dialogs.CurrencyPickerDialog
@@ -96,15 +98,18 @@ fun DashboardScreen(
                             Text(
                                 text = if (userName.isNotBlank()) "${strings.greetingPrefix} ${userName.trim().substringBefore(" ")}" else "PesaTrack",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             val todayFormatted = remember {
-                                java.text.SimpleDateFormat("EEEE, dd MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date())
+                                java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.getDefault()).format(java.util.Date())
                             }
                             Text(
                                 text = todayFormatted,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
                             )
                         }
                     }
@@ -140,11 +145,7 @@ fun DashboardScreen(
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
-                    // Currency Flag & Picker chip
-                    AssistChip(
-                        onClick = { showCurrencyDialog = true },
-                        label = { Text("${currencyInfo.flag} ${currencyInfo.code}") }
-                    )
+                
                     // Profile avatar (first letter of the name) -> My Profile page
                     IconButton(
                         onClick = onOpenProfile,
@@ -496,7 +497,6 @@ fun DashboardScreen(
                 items(transactions.take(5)) { tx ->
                     val category = categories.firstOrNull { it.id == tx.categoryId }
                     val catName = category?.name ?: "General"
-                    val isIncome = tx.type == "INCOME"
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -512,13 +512,13 @@ fun DashboardScreen(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(CircleShape)
-                                    .background(if (isIncome) IncomeBlue.copy(alpha = 0.15f) else AlertRed.copy(alpha = 0.15f)),
+                                    .background(transactionColor(tx.type).copy(alpha=0.15f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = getCategoryIcon(catName),
                                     contentDescription = null,
-                                    tint = if (isIncome) IncomeBlue else AlertRed
+                                    tint = transactionColor(tx.type)
                                 )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
@@ -541,12 +541,7 @@ fun DashboardScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = String.format("%s%s %,.2f", if (isIncome) "+" else "-", currencyInfo.symbol, tx.amount),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isIncome) IncomeBlue else AlertRed
-                            )
+                            TransactionAmount(tx = tx, currencySymbol = currencyInfo.symbol, homeCurrencyCode = currencyInfo.code)
                         }
                     }
                 }

@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.pesatrack.ui.theme.*
+import com.example.pesatrack.data.local.entity.TransactionEntity
 
 @Composable
 fun SmartAlertBanner(
@@ -220,4 +221,42 @@ fun splitTransactionDescription(description: String): Pair<String, String?> {
         text to null
     }
 }
+
+/** Blue for money in, purple for savings, red for spending. */
+fun transactionColor(type: String): Color = when (type) {
+    "INCOME" -> IncomeBlue
+    "SAVINGS" -> SavingsPurple
+    else -> AlertRed
+}
+
+/**
+ * The amount on the right of a transaction row: "+KSh 500.00" / "-KSh 200.00" / "KSh 1,000.00" (savings).
+ * If it was converted from another currency (PayPal, Payoneer...), the original shows underneath: "USD 5.00".
+ */
+@Composable
+fun TransactionAmount(tx: TransactionEntity, currencySymbol: String, homeCurrencyCode: String) {
+    val sign = when (tx.type) {
+        "INCOME" -> "+"
+        "SAVINGS" -> ""
+        else -> "-"
+    }
+    Column(horizontalAlignment = Alignment.End) {
+        Text(
+            text = String.format("%s%s %,.2f", sign, currencySymbol, tx.amount),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = transactionColor(tx.type)
+        )
+        val original = tx.originalAmount
+        val originalCode = tx.originalCurrency
+        if (original != null && originalCode != null && !originalCode.equals(homeCurrencyCode, ignoreCase = true)) {
+            Text(
+                text = String.format("%s %,.2f", originalCode, original),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
 

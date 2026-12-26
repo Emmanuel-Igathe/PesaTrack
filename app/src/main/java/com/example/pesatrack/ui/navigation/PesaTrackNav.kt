@@ -188,6 +188,14 @@ fun PesaTrackAppScreen(viewModel: MainViewModel) {
             composable("profile") {
                 ProfileScreen(
                     viewModel = viewModel,
+                    onBack = { navController.popBackStack() },
+                    onOpenSettings = { navController.navigate("settings") }
+                )
+            }
+            // Settings: opened from My Profile or the gear on the Budget tab
+            composable("settings") {
+                SettingsScreen(
+                    viewModel = viewModel,
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -201,7 +209,10 @@ fun PesaTrackAppScreen(viewModel: MainViewModel) {
                 ReportsScreen(viewModel = viewModel)
             }
             composable(Screen.Customization.route) {
-                BudgetCustomizationScreen(viewModel = viewModel)
+                BudgetCustomizationScreen(
+                    viewModel = viewModel,
+                    onOpenSettings = { navController.navigate("settings") }
+                )
             }
             composable(Screen.Advisor.route) {
                 val context = androidx.compose.ui.platform.LocalContext.current

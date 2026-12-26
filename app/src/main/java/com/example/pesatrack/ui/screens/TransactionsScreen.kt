@@ -26,6 +26,9 @@ import androidx.compose.ui.unit.dp
 import com.example.pesatrack.data.local.entity.DetectedTransactionEntity
 import com.example.pesatrack.data.local.entity.TransactionEntity
 import com.example.pesatrack.ui.components.getCategoryIcon
+import com.example.pesatrack.ui.components.TransactionAmount
+import com.example.pesatrack.ui.components.splitTransactionDescription
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.pesatrack.ui.dialogs.AddTransactionDialog
 import com.example.pesatrack.ui.dialogs.ManualPasteMessageDialog
 import com.example.pesatrack.ui.dialogs.ReviewDetectedTransactionDialog
@@ -205,11 +208,11 @@ fun TransactionsScreen(viewModel: MainViewModel) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("ALL", "EXPENSE", "INCOME", "SAVINGS").forEach { type ->
+                listOf("ALL" to "All", "EXPENSE" to "Expenses", "INCOME" to "Income", "SAVINGS" to "Savings").forEach { (type, label) ->
                     FilterChip(
                         selected = selectedFilter == type,
                         onClick = { selectedFilter = type },
-                        label = { Text(type) }
+                        label = { Text(label) }
                     )
                 }
 
@@ -508,24 +511,26 @@ fun TransactionsScreen(viewModel: MainViewModel) {
                                     }
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
+                                        // "EDDYBELL SHOP (M-PESA)" -> name + source, same as on Home
+                                        val (name, source) = splitTransactionDescription(tx.description.ifBlank { catName })
                                         Text(
-                                            text = if (tx.description.isNotBlank()) tx.description else catName,
+                                            text = name,
                                             style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "${dateFormat.format(Date(tx.date))} • $catName",
+                                            text = listOfNotNull(source, catName, dateFormat.format(Date(tx.date))).joinToString(" · "),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = String.format("%s%s %,.2f", if (isIncome) "+" else "-", currencyInfo.symbol, tx.amount),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = color
-                                        )
+                                        TransactionAmount(tx = tx, currencySymbol = currencyInfo.symbol, homeCurrencyCode = currencyInfo.code)
                                         IconButton(
                                             onClick = { viewModel.deleteTransaction(tx) },
                                             modifier = Modifier.size(24.dp)
