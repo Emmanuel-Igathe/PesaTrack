@@ -82,7 +82,7 @@ fun TransactionsScreen(viewModel: MainViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Transactions History", fontWeight = FontWeight.Bold) },
+                title = { Text("History", fontWeight = FontWeight.Bold) },
                 actions = {
                     // 1. Scan SMS & Banking messages on device
                     IconButton(
@@ -341,6 +341,7 @@ fun TransactionsScreen(viewModel: MainViewModel) {
 
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(pendingTransactions, key = { it.id }) { detected ->
@@ -466,6 +467,7 @@ fun TransactionsScreen(viewModel: MainViewModel) {
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(filteredList, key = { it.id }) { tx ->

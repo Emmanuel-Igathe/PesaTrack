@@ -104,7 +104,7 @@ fun BudgetCustomizationScreen(viewModel: MainViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Budget & Customization", fontWeight = FontWeight.Bold) },
+                title = { Text("Budget & Settings", fontWeight = FontWeight.Bold) },
                 actions = {
                     IconButton(onClick = { viewModel.logout() }) {
                         Icon(Icons.Default.Logout, contentDescription = "Sign Out", tint = MaterialTheme.colorScheme.error)

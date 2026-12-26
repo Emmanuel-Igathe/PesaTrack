@@ -387,7 +387,7 @@ object AppTranslations {
             goalsTitle = "Financial & Purchase Goals",
             seeAll = "See All",
             recentTransactions = "Recent Transactions",
-            reportsTitle = "Financial Reports & Analytics",
+            reportsTitle = "Reports",
             pastMonth = "Past Month",
             currentPeriod = "Current Period",
             pastTwoMonths = "Past 2 Mo",

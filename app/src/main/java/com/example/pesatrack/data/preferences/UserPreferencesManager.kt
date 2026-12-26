@@ -196,6 +196,21 @@ class UserPreferencesManager(private val context: Context) {
             prefs[KEY_USER_NAME] = name
         }
     }
+    
+    /** Profile page: saves the editable personal details in one go. */
+    suspend fun updateProfile(
+        fullName: String,
+        phoneNumber: String,
+        country: String,
+        currencyCode: String
+    ) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_USER_NAME] = fullName
+            prefs[KEY_PHONE_NUMBER] = phoneNumber
+            prefs[KEY_COUNTRY] = country
+            prefs[KEY_CURRENCY_CODE] = currencyCode
+        }
+    }
 
     suspend fun setBudgetAlertsEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs ->

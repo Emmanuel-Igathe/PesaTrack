@@ -88,7 +88,7 @@ class ChatViewModel(
             val goalsCount = repository.getActiveGoals().firstOrNull()?.size ?: 0
             val net = income - expense
             _liveSnapshotSummary.value =
-                "Balance: $currencySymbol ${String.format(Locale.US, "%,.0f", net)} • ${txs.size} tx • $goalsCount goals"
+                "Balance: $currencySymbol ${String.format(Locale.US, "%,.0f", net)} • ${txs.size} transactions • $goalsCount goals"
         } catch (_: Exception) {
             _liveSnapshotSummary.value = ""
         }

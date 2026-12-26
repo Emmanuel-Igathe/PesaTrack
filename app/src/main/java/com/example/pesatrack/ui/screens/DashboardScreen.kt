@@ -19,12 +19,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.pesatrack.data.local.entity.FinancialGoalEntity
 import com.example.pesatrack.data.local.entity.TransactionEntity
 import com.example.pesatrack.ui.components.SmartAlertBanner
 import com.example.pesatrack.ui.components.StatCard
 import com.example.pesatrack.ui.components.getCategoryIcon
+import com.example.pesatrack.ui.components.splitTransactionDescription
 import com.example.pesatrack.ui.dialogs.AddGoalDialog
 import com.example.pesatrack.ui.dialogs.AddTransactionDialog
 import com.example.pesatrack.ui.dialogs.CurrencyPickerDialog
@@ -41,7 +43,8 @@ import java.util.*
 fun DashboardScreen(
     viewModel: MainViewModel,
     onNavigateToGoals: () -> Unit,
-    onNavigateToTransactions: () -> Unit
+    onNavigateToTransactions: () -> Unit,
+    onOpenProfile: () -> Unit
 ) {
     val currencyInfo by viewModel.currentCurrencyInfo.collectAsState()
     val period by viewModel.activePeriod.collectAsState()
@@ -82,7 +85,7 @@ fun DashboardScreen(
                         com.example.pesatrack.ui.components.PesaTrackLogoIcon(size = 34.dp)
                         Column {
                             Text(
-                                text = if (userName.isNotBlank()) "${strings.greetingPrefix} $userName" else "PesaTrack",
+                                text = if (userName.isNotBlank()) "${strings.greetingPrefix} ${userName.trim().substringBefore(" ")}" else "PesaTrack",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -131,9 +134,28 @@ fun DashboardScreen(
                     // Currency Flag & Picker chip
                     AssistChip(
                         onClick = { showCurrencyDialog = true },
-                        label = { Text("${currencyInfo.flag} ${currencyInfo.code}") },
-                        modifier = Modifier.padding(end = 12.dp)
+                        label = { Text("${currencyInfo.flag} ${currencyInfo.code}") }
                     )
+                    // Profile avatar (first letter of the name) -> My Profile page
+                    IconButton(
+                        onClick = onOpenProfile,
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = userName.trim().take(1).uppercase().ifEmpty { "?" },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                    }
                 }
             )
         },
@@ -228,7 +250,9 @@ fun DashboardScreen(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary)
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (netBalance < 0) OverspentRed else MaterialTheme.colorScheme.primary
+                    )
                 ) {
                     Column(
                         modifier = Modifier.padding(20.dp)
@@ -245,6 +269,13 @@ fun DashboardScreen(
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.White
                         )
+                        if (netBalance < 0) {
+                            Text(
+                                text = "You've spent more than you received this period",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
                         Spacer(modifier = Modifier.height(16.dp))
 
                         // Budget usage progress
@@ -483,17 +514,24 @@ fun DashboardScreen(
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
+                                // "EDDYBELL SHOP (M-PESA)" -> name = "EDDYBELL SHOP", source = "M-PESA"
+                                val (name, source) = splitTransactionDescription(tx.description.ifBlank { catName })
                                 Text(
-                                    text = if (tx.description.isNotBlank()) tx.description else catName,
+                                    text = name,
                                     style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = dateFormat.format(Date(tx.date)),
+                                    // "M-PESA · 18 Dec, 10:55 pm" (or just the date if there is no source)
+                                    text = listOfNotNull(source, dateFormat.format(Date(tx.date))).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
                                 )
                             }
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = String.format("%s%s %,.2f", if (isIncome) "+" else "-", currencyInfo.symbol, tx.amount),
                                 style = MaterialTheme.typography.titleMedium,

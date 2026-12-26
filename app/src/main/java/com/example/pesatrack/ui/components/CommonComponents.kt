@@ -205,3 +205,19 @@ fun parseCategoryColor(colorHex: String, fallback: Color = EmeraldGreen): Color 
         fallback
     }
 }
+
+/**
+ * Saved descriptions look like "EDDYBELL SHOP (M-PESA)".
+ * Splits them into the name ("EDDYBELL SHOP") and the source ("M-PESA").
+ * When there is no "(...)" at the end, the source is null.
+ */
+fun splitTransactionDescription(description: String): Pair<String, String?> {
+    val text = description.trim()
+    val open = text.lastIndexOf(" (")
+    return if (text.endsWith(")") && open > 0) {
+        text.substring(0, open).trim() to text.substring(open + 2, text.length - 1).trim()
+    } else {
+        text to null
+    }
+}
+

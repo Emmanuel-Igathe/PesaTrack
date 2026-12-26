@@ -178,7 +178,17 @@ fun PesaTrackAppScreen(viewModel: MainViewModel) {
                     },
                     onNavigateToTransactions = {
                         navController.navigate(Screen.Transactions.route)
+                    },
+                    onOpenProfile = {
+                        navController.navigate("profile")
                     }
+                )
+            }
+            // My Profile: opened from the avatar on Home, not a bottom-bar tab
+            composable("profile") {
+                ProfileScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() }
                 )
             }
             composable(Screen.Transactions.route) {

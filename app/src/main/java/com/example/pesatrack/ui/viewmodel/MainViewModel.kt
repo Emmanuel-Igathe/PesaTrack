@@ -433,6 +433,19 @@ class MainViewModel(
             repository.userPreferences.setUserName(name)
         }
     }
+    
+    /** Profile page: save edited name, phone and country/currency. */
+    fun updateProfile(fullName: String, phoneNumber: String, currencyCode: String) {
+        val currency = Currencies.getByCode(currencyCode)
+        viewModelScope.launch {
+            repository.userPreferences.updateProfile(
+                fullName = fullName.trim(),
+                phoneNumber = phoneNumber.trim(),
+                country = currency.country,
+                currencyCode = currency.code
+            )
+        }
+    }
 
     fun setBudgetAlertsEnabled(enabled: Boolean) {
         viewModelScope.launch {

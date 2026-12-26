@@ -43,7 +43,7 @@ fun GoalsScreen(viewModel: MainViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Financial & Purchase Goals", fontWeight = FontWeight.Bold) }
+                title = { Text("Goals", fontWeight = FontWeight.Bold) }
             )
         },
         floatingActionButton = {

@@ -29,3 +29,7 @@ val TextPrimaryDark = Color(0xFFF0F4F8)
 val TextSecondaryDark = Color(0xFF94A3B8)
 val TextPrimaryLight = Color(0xFF1E293B)
 val TextSecondaryLight = Color(0xFF64748B)
+// Selected tab / chip background (replaces Materials Default lavender)
+val EmeraldContainerDark = Color(0xFF123D30)
+// Balance card when you've spent more than you received
+val OverspentRed = Color(0xFFC62828)
