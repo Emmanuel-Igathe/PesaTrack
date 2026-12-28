@@ -42,7 +42,7 @@ object SmsAutoImporter {
 
         for (parsed in scan.transactions) {
             val refCode = TransactionParser.dedupKey(parsed)
-            val txPeriod = repo.getPeriodForDate(parsed.timestamp)
+            val txPeriod = repo.periodForDate(parsed.timestamp)
             val category = categories.firstOrNull {
                 it.name.equals(parsed.suggestedCategory, ignoreCase = true)
             } ?: categories.firstOrNull {

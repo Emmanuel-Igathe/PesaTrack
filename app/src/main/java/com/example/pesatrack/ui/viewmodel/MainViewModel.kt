@@ -398,29 +398,11 @@ class MainViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BudgetAlertState())
 
     init {
-        // Create an initial active budget period if none exists
         viewModelScope.launch {
-            repository.getActivePeriod().firstOrNull().let { existing ->
-                if (existing == null) {
-                    val cal = Calendar.getInstance()
-                    val start = cal.apply { set(Calendar.DAY_OF_MONTH, 1) }.timeInMillis
-                    val end = cal.apply {
-                        set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
-                    }.timeInMillis
-                    val monthName = SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date())
-
-                    repository.insertPeriod(
-                        BudgetPeriodEntity(
-                            name = monthName,
-                            startDate = start,
-                            endDate = end,
-                            totalIncome = 0.0,
-                            savingsTarget = 0.0,
-                            isActive = true
-                        )
-                    )
-                }
-            }
+            // 1. Every period covers a whole month, and every transaction sits in the month it happened in
+            repository.repairTransactionPeriods()
+            // 2. This month's period is the active one (creates it on a fresh install or a new month)
+            repository.activateCurrentMonth()
         }
     }
 
@@ -515,7 +497,7 @@ class MainViewModel(
     ) {
         val active = activePeriod.value ?: return
         viewModelScope.launch {
-            val period = repository.getPeriodForDate(date) ?: active
+            val period = repository.periodForDate(date)      // the month it really happened in
             repository.insertTransaction(
                 TransactionEntity(
                     amount = amount,
@@ -778,7 +760,7 @@ class MainViewModel(
                         categoryId = catId,
                         description = "${detected.counterparty} (${detected.sender})",
                         date = detected.timestamp,
-                        periodId = period.id,
+                        periodId = repository.periodForDate(detected.timestamp).id,
                         originalAmount = detected.amount,
                         originalCurrency = detected.currency
                     )

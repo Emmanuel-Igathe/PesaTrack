@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -49,9 +50,10 @@ class ChatViewModel(
     private val _activeSessionId = MutableStateFlow<String?>(null)
     val activeSessionId: StateFlow<String?> = _activeSessionId.asStateFlow()
 
-    // Current messages for the active chat (empty list shows the ChatGPT/Claude-style Welcome page)
+    // Current messages for the active chat (empty list shows the ChatGPT/Claude-style Welcome page).
+    // Blank messages are hidden: PesaBot's bubble only appears once its first words arrive.
     val messages: StateFlow<List<ChatMessage>> = combine(_sessions, _activeSessionId) { list, activeId ->
-        list.firstOrNull { it.id == activeId }?.messages ?: emptyList()
+        list.firstOrNull { it.id == activeId }?.messages?.filter { it.text.isNotBlank() } ?: emptyList()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _isLoading = MutableStateFlow(false)
@@ -166,36 +168,49 @@ class ChatViewModel(
             val langCode = repository.userPreferences.appLanguageFlow.firstOrNull() ?: "en"
             val langName = AppLanguages.getByCode(langCode).englishName
 
-            val result = GeminiAdvisorService.getAdvice(
-                userMessage = cleanText,
-                financialContext = financialContext,
-                conversationHistory = priorHistory,
-                responseLanguage = langName
-            )
-
-            val botReply = if (result.isSuccess) {
-                ChatMessage(
-                    text = result.getOrNull() ?: "I'm ready for your next question!",
-                    isUser = false
-                )
-            } else {
-                ChatMessage(
-                    text = "⚠️ ${result.exceptionOrNull()?.message ?: "Could not connect to AI advisor. Please check your connection."}",
-                    isUser = false
-                )
+            // An empty PesaBot bubble that fills in as the words arrive (hidden while still empty)
+            val sessionId = targetId!!
+            val botMessage = ChatMessage(text = "", isUser = false)
+            _sessions.value = _sessions.value.map { s ->
+                if (s.id == sessionId) s.copy(messages = s.messages + botMessage) else s
             }
 
-            val afterReply = _sessions.value.map { session ->
-                if (session.id == targetId) {
-                    session.copy(
-                        updatedAt = System.currentTimeMillis(),
-                        messages = session.messages + botReply
-                    )
-                } else session
+            val reply = StringBuilder()
+            try {
+                GeminiAdvisorService.streamAdvice(
+                    userMessage = cleanText,
+                    financialContext = financialContext,
+                    conversationHistory = priorHistory,
+                    responseLanguage = langName
+                ).collect { piece ->
+                    reply.append(piece)
+                    updateBotMessage(sessionId, botMessage.id, reply.toString())
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val warning = "⚠️ ${e.message ?: "Could not connect to PesaBot. Please check your connection."}"
+                updateBotMessage(sessionId, botMessage.id, if (reply.isEmpty()) warning else "$reply\n\n$warning")
             }
-            _sessions.value = afterReply
+
+            // Only now unlock the Send button, so a second question can't start mid-reply
             _isLoading.value = false
-            persistSessions(afterReply)
+            persistSessions(_sessions.value)
+        }
+    }
+    /**Replaces the text of one message:used to fill PesaBots Bubble as the words stream in.*/
+    private fun updateBotMessage(sessionId:String, messageId: String, text: String) {
+        _sessions.value = _sessions.value.map {
+            s -> 
+            if (s.id != sessionId) s 
+            else s.copy(
+                updatedAt = System.currentTimeMillis(),
+                messages = s.messages.map {
+                    if (it.id == messageId)
+                    it.copy(text = text)
+               else it             
+                }
+            )
         }
     }
 

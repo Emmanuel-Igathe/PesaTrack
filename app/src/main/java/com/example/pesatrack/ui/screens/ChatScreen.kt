@@ -117,18 +117,18 @@ fun ChatScreen(
         )
     }
 
-    // Auto-scroll & optional TTS auto-read when a new bot reply arrives
-    LaunchedEffect(messages.size, isLoading) {
+    // Follow the reply while PesaBot types; read it aloud only once it is complete
+    val lastTextLength = messages.lastOrNull()?.text?.length ?: 0
+    LaunchedEffect(messages.size, lastTextLength, isLoading) {
         if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+            listState.scrollToItem(messages.size - 1, scrollOffset = Int.MAX_VALUE)
             val latest = messages.last()
-            if (autoReadReplies && voiceReaderEnabled && !latest.isUser && latest.id != lastAutoReadId) {
+            if (!isLoading && autoReadReplies && voiceReaderEnabled && !latest.isUser && latest.id != lastAutoReadId) {
                 lastAutoReadId = latest.id
                 onSpeakText(latest.text)
             }
         }
     }
-
     Scaffold(
         topBar = {
             TopAppBar(
@@ -227,7 +227,8 @@ fun ChatScreen(
                         )
                     }
 
-                    if (isLoading) {
+                   // "PesaBot is thinking..." only until its first words appear
+                   if (isLoading && messages.lastOrNull()?.isUser != false) {
                         item {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,

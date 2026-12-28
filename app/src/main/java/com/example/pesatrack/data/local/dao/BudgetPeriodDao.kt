@@ -33,4 +33,7 @@ interface BudgetPeriodDao {
 
     @Query("SELECT * FROM budget_periods WHERE :date BETWEEN startDate AND endDate ORDER BY startDate DESC LIMIT 1")
     suspend fun getPeriodForDate(date: Long): BudgetPeriodEntity?
+
+    @Query("SELECT * FROM budget_periods")
+    suspend fun getAllPeriodsOnce(): List<BudgetPeriodEntity>
 }

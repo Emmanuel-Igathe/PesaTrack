@@ -6,7 +6,12 @@ import com.example.pesatrack.data.preferences.UserPreferencesManager
 import com.example.pesatrack.util.CurrencyExchangeHelper
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 class FinanceRepository(
     private val transactionDao: TransactionDao,
     private val categoryDao: CategoryDao,
@@ -72,6 +77,76 @@ class FinanceRepository(
     suspend fun updatePeriod(period: BudgetPeriodEntity) = budgetPeriodDao.update(period)
     suspend fun getPeriodById(id: Long): BudgetPeriodEntity? = budgetPeriodDao.getById(id)
     suspend fun getPeriodForDate(date: Long): BudgetPeriodEntity? = budgetPeriodDao.getPeriodForDate(date)
+    
+    suspend fun updateTransaction(transaction: TransactionEntity) = transactionDao.update(transaction)
+
+    /** Only one caller at a time may create a month's period, so October is never created twice. */
+    private val periodLock = Mutex()
+
+    /** 00:00 on the 1st of the month of [date], and the last millisecond of that month. */
+    fun monthBounds(date: Long): Pair<Long, Long> {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = date
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val start = cal.timeInMillis
+        cal.add(Calendar.MONTH, 1)
+        return start to cal.timeInMillis - 1
+    }
+
+    /** The budget period this date falls in. If that month has no period yet, it is created (not active). */
+    suspend fun periodForDate(date: Long): BudgetPeriodEntity = periodLock.withLock {
+        budgetPeriodDao.getPeriodForDate(date)?.let { return@withLock it }
+        val (start, end) = monthBounds(date)
+        val period = BudgetPeriodEntity(
+            name = SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(date)),
+            startDate = start,
+            endDate = end,
+            isActive = false
+        )
+        period.copy(id = budgetPeriodDao.insert(period))
+    }
+
+    /**
+     * Safe to run every time the app opens: each period covers a whole month, and each transaction
+     * sits in the month it really happened in. Returns how many transactions were moved.
+     */
+    suspend fun repairTransactionPeriods(): Int {
+        budgetPeriodDao.getAllPeriodsOnce().forEach { p ->
+            val (start, end) = monthBounds(p.startDate)
+            if (p.startDate != start || p.endDate != end) {
+                budgetPeriodDao.update(p.copy(startDate = start, endDate = end))
+            }
+        }
+        var moved = 0
+        transactionDao.getAllOnce().forEach { tx ->
+            val right = periodForDate(tx.date)
+            if (right.id != tx.periodId) {
+                transactionDao.update(tx.copy(periodId = right.id))
+                moved++
+            }
+        }
+        return moved
+    }
+
+    /** Makes this month's period the active one (on 1 January, January takes over). Keeps last month's budget. */
+    suspend fun activateCurrentMonth() {
+        val current = periodForDate(System.currentTimeMillis())
+        if (current.isActive) return
+        val previous = budgetPeriodDao.getActivePeriod().first()
+        budgetPeriodDao.deactivateAll()
+        budgetPeriodDao.update(
+            current.copy(
+                isActive = true,
+                totalIncome = if (current.totalIncome > 0) current.totalIncome else previous?.totalIncome ?: 0.0,
+                savingsTarget = if (current.savingsTarget > 0) current.savingsTarget else previous?.savingsTarget ?: 0.0
+            )
+        )
+    }
 
     // Financial Goals
     fun getGoalsByPeriod(periodId: Long): Flow<List<FinancialGoalEntity>> =

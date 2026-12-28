@@ -8,6 +8,19 @@ import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.ServiceDisabledException
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.thinkingConfig
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ResponseStoppedException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.timeout
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -243,9 +256,12 @@ COMMUNICATION STYLE:
             try {
                 val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
                     modelName = modelName,
+                    
                     generationConfig = generationConfig {
                         temperature = 0.7f
                         maxOutputTokens = 1024
+                        // Think Briefly before answering: Coaching replies dont need deep reasoning,and it much faster
+                        thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
                     },
                     systemInstruction = content { text(systemPrompt) }
                 )
@@ -278,12 +294,97 @@ COMMUNICATION STYLE:
 
         Result.failure(Exception(lastError ?: "PesaBot is currently unavailable. Please try again."))
     }
+    
+    
+    /**
+     * Streams PesaBot's reply piece by piece, so the user starts reading after a few seconds.
+     * When Google is busy it waits 1s, then 2s, and retries the same model; after that it tries the next model.
+     * A model that sends no new words for 30 seconds is treated as stuck, and the next model is tried.
+     */
+    @OptIn(FlowPreview::class)
+    fun streamAdvice(
+        userMessage: String,
+        financialContext: String,
+        conversationHistory: List<Pair<String, Boolean>>,
+        responseLanguage: String = "English"
+    ): Flow<String> = flow {
+        val systemPrompt = buildSystemPrompt(financialContext, responseLanguage)
+        val history = conversationHistory
+            .filterNot { (text, isUser) -> !isUser && text.startsWith("⚠️") }
+            .takeLast(10)
+            .map { (text, isUser) -> content(role = if (isUser) "user" else "model") { text(text) } }
+
+        var lastError: String? = null
+        for (modelName in MODEL_FALLBACK_ORDER) {
+            for (attempt in 0 until 3) {
+                var emittedAny = false
+                try {
+                    val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+                        modelName = modelName,
+                        generationConfig = generationConfig {
+                            temperature = 0.7f
+                            maxOutputTokens = 2048
+                            thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
+                        },
+                        systemInstruction = content { text(systemPrompt) }
+                    )
+                    model.startChat(history).sendMessageStream(userMessage)
+                        .timeout(30.seconds)              // no new words for 30s: this model is stuck
+                        .collect { chunk ->
+                            chunk.text?.let { piece ->
+                                emittedAny = true
+                                emit(piece)
+                            }
+                        }
+                    if (emittedAny) return@flow          // finished: the whole reply was sent
+                    lastError = "Empty response from $modelName."
+                    break                                 // empty reply: try the next model
+                } catch (e: TimeoutCancellationException) {
+                    // Must come BEFORE CancellationException: a timeout is a special kind of cancellation
+                    if (emittedAny) throw Exception("The reply was cut off. Please ask again.")
+                    Log.w(TAG, "Gemini ($modelName) stalled: no words for 30 seconds")
+                    lastError = "PesaBot is taking too long right now. Please try again in a moment."
+                    break  
+                                     } catch (e: ResponseStoppedException) {
+                    // Google ended the reply early (usually the length limit): keep what already arrived
+                    if (emittedAny) {
+                        emit("\n\n_(PesaBot reached its reply length limit. Ask \"continue\" for the rest.)_")
+                        return@flow
+                    }
+                    lastError = "PesaBot couldn't answer that one. Please try asking in a different way."
+                    break                              // try the next model
+                } catch (e: CancellationException) {
+                    throw e                               // user left the screen: stop quietly
+                } catch (e: QuotaExceededException) {
+                    // Each model has its OWN free limit, so the next one may still work
+                    lastError = "PesaBot is very busy right now (usage limit reached). Please try again in a minute."
+                    break
+                } catch (e: ServiceDisabledException) {
+                    Log.e(TAG, "Firebase AI Logic is not enabled for this project", e)
+                    throw Exception("PesaBot is not switched on yet. (Developer: enable Firebase AI Logic in the Firebase console.)")
+                } catch (e: Exception) {
+                    if (emittedAny) throw Exception("The reply was cut off. Please ask again.")
+                    if (isNetworkProblem(e)) throw Exception("Cannot reach PesaBot. Please check that your phone has internet access.")
+                    // Never show Google's raw English error text to the user
+                    lastError = if (e is ServerException) "PesaBot is busy right now. Please try again in a moment." else e.message
+                    if (e is ServerException && attempt < 2) {
+                        delay(1000L shl attempt)          // Google is busy: wait 1s, then 2s, and retry
+                        continue
+                    }
+                    Log.w(TAG, "Gemini ($modelName) failed: ${e.message}", e)
+                    break                                 // try the next model
+                }
+            }
+        }
+        throw Exception(lastError ?: "PesaBot is currently unavailable. Please try again.")
+    }.flowOn(Dispatchers.IO)
 
     private fun buildSystemPrompt(financialContext: String, responseLanguage: String): String =
         buildString {
             append(SYSTEM_INSTRUCTION)
             append("\n\n### PREFERRED RESPONSE LANGUAGE:\n")
             append("Always respond naturally in $responseLanguage.\n")
+                        append("Keep replies short and practical: under 250 words unless the user asks for more detail.\n")
             append("\n### CURRENT USER FINANCIAL SNAPSHOT:\n")
             append(financialContext)
         }
