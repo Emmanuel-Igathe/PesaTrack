@@ -80,6 +80,40 @@ class FinanceRepository(
     
     suspend fun updateTransaction(transaction: TransactionEntity) = transactionDao.update(transaction)
 
+    /**
+    * Moves every other transaction with the same name, type and old category
+    * (in every month) to [newCategoryId]. Returns how many moved.
+    */
+    suspend fun recategorizeSimilar(original: TransactionEntity, newCategoryId: Long): Int {
+        val name = counterpartyOf(original.description)
+        if (name.isBlank()) return 0
+        val similar = transactionDao.getAllOnce().filter {
+            it.id != original.id &&
+                it.type == original.type &&
+                it.categoryId == original.categoryId &&
+                counterpartyOf(it.description).equals(name, ignoreCase = true)
+        }
+        similar.forEach { transactionDao.update(it.copy(categoryId = newCategoryId)) }
+        return similar.size
+    }
+
+    /** "JAMII TELECOMMUNICATIONS LTD (254747900410-D500) (M-PESA)" -> "JAMII TELECOMMUNICATIONS LTD" */
+    private fun counterpartyOf(description: String): String =
+        description.substringBefore(" (").trim()
+
+    /**
+     * How the user has categorised each name, e.g. "EXPENSE|jamii telecommunications ltd" -> 7.
+     * Built oldest-to-newest, so the most recent transaction with that name wins.
+     */
+    suspend fun learnedCategories(): Map<String, Long> =
+        transactionDao.getAllOnce()
+            .sortedBy { it.date }
+            .associate { learnKey(it.type, it.description) to it.categoryId }
+
+    /** The same key for a saved description and for a freshly parsed SMS counterparty. */
+    fun learnKey(type: String, nameOrDescription: String): String =
+        type + "|" + counterpartyOf(nameOrDescription).lowercase()
+
     /** Only one caller at a time may create a month's period, so October is never created twice. */
     private val periodLock = Mutex()
 

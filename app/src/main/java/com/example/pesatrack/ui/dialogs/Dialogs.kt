@@ -41,6 +41,11 @@ fun AddTransactionDialog(
     currencySymbol: String,
     initialAmount: String = "",
     initialDescription: String = "",
+    title:String = "Add Transaction",
+    initialCategoryId:Long? =null,
+    similarLabel:String? = null,
+    applyToSimilar: Boolean = false,
+    onApplyToSimilarChange: (Boolean) -> Unit = {},
     onCreateCategory: ((name: String, type: String, icon: String, colorHex: String, monthlyBudget: Double, onCreated: (CategoryEntity) -> Unit) -> Unit)? = null,
     onDismiss: () -> Unit,
     onConfirm: (amount: Double, type: String, categoryId: Long, description: String) -> Unit
@@ -52,9 +57,12 @@ fun AddTransactionDialog(
         if (exact.isNotEmpty() || selectedType != "SAVINGS") exact
         else categories.filter { it.type == "EXPENSE" }
     }
-    var selectedCategory by remember {
-        mutableStateOf(filteredCategories.firstOrNull() ?: categories.firstOrNull())
-    }
+ var selectedCategory by remember {
+    mutableStateOf(
+        categories.firstOrNull { it.id == initialCategoryId}
+        ?: filteredCategories.firstOrNull() ?: categories.firstOrNull()
+    )
+ }
     var description by remember { mutableStateOf(initialDescription) }
     var expandedDropdown by remember { mutableStateOf(false) }
     var showCreateCategoryDialog by remember { mutableStateOf(false) }
@@ -63,7 +71,7 @@ fun AddTransactionDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Add Transaction",
+                text = title,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -209,6 +217,18 @@ fun AddTransactionDialog(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
+                // Edit mode only: also re-categorise matching transactions
+                if (similarLabel != null) {
+                    Row(
+                        modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onApplyToSimilarChange(!applyToSimilar) },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                                                Checkbox(checked = applyToSimilar, onCheckedChange = onApplyToSimilarChange)
+                        Text(similarLabel, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
         },
         confirmButton = {

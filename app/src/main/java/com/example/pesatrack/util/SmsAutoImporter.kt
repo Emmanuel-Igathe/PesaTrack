@@ -38,17 +38,22 @@ object SmsAutoImporter {
         val autoRecord = prefs.autoRecordTransactionsFlow.first()
         // Read categories straight from the database (a screen may not have loaded them yet)
         val categories = repo.getAllCategories().first()
+        // Read your past choices once, before the loop (not once per message)
+        val learned = repo.learnedCategories()
         val imported = mutableListOf<ImportedItem>()
 
         for (parsed in scan.transactions) {
             val refCode = TransactionParser.dedupKey(parsed)
             val txPeriod = repo.periodForDate(parsed.timestamp)
-            val category = categories.firstOrNull {
+            val recordNow = autoRecord && txPeriod != null
+            // 1st choice: what you picked before for this name. Then the parser's guess.
+            val learnedId = learned[repo.learnKey(parsed.type, parsed.counterparty)]
+            val category = categories.firstOrNull { it.id == learnedId }
+            ?: categories.firstOrNull {
                 it.name.equals(parsed.suggestedCategory, ignoreCase = true)
             } ?: categories.firstOrNull {
                 if (parsed.type == "INCOME") it.type == "INCOME" else it.type == "EXPENSE"
             }
-            val recordNow = autoRecord && txPeriod != null
 
             // Claim the reference FIRST: -1 means this message is already saved
             val claimed = repo.insertDetectedTransaction(

@@ -55,6 +55,8 @@ fun TransactionsScreen(viewModel: MainViewModel) {
     var showAddDialog by remember { mutableStateOf(false) }
     var showManualPasteDialog by remember { mutableStateOf(false) }
     var detectedForReview by remember { mutableStateOf<DetectedTransactionEntity?>(null) }
+    var editingTx by remember { mutableStateOf<TransactionEntity?>(null) }
+    var applyToSimilar by remember { mutableStateOf(false) }
     var scanFeedbackMessage by remember { mutableStateOf<String?>(null) }
 
     val smsPermissionLauncher = rememberLauncherForActivityResult(
@@ -486,6 +488,7 @@ fun TransactionsScreen(viewModel: MainViewModel) {
                             }
 
                             Card(
+                                onClick = { editingTx = tx; applyToSimilar = false },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(14.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
@@ -569,6 +572,50 @@ fun TransactionsScreen(viewModel: MainViewModel) {
             onConfirm = { amount, type, categoryId, desc ->
                 viewModel.addTransaction(amount, type, categoryId, desc)
                 showAddDialog = false
+            }
+        )
+    }
+    
+    // Dialog: Edit a transaction from History
+    val currentEdit = editingTx
+    if (currentEdit != null) {
+        val name = currentEdit.description.substringBefore(" (").trim()
+        val similarCount = transactions.count {
+            it.id != currentEdit.id &&
+                it.type == currentEdit.type &&
+                it.categoryId == currentEdit.categoryId &&
+                it.description.substringBefore(" (").trim().equals(name, ignoreCase = true)
+        }
+        AddTransactionDialog(
+            title = "Edit Transaction",
+            initialType = currentEdit.type,
+            categories = categories,
+            currencySymbol = currencyInfo.symbol,
+            initialAmount = currentEdit.amount.toBigDecimal().stripTrailingZeros().toPlainString(),
+            initialDescription = currentEdit.description,
+            initialCategoryId = currentEdit.categoryId,
+            similarLabel = "Also change the other \"$name\" transactions ($similarCount this month, plus older months)",
+            applyToSimilar = applyToSimilar,
+            onApplyToSimilarChange = { applyToSimilar = it },
+            onCreateCategory = { catName, type, icon, colorHex, monthlyBudget, onCreated ->
+                viewModel.addCategory(catName, type, icon, colorHex, monthlyBudget, onCreated)
+            },
+            onDismiss = { editingTx = null },
+            onConfirm = { amount, type, categoryId, desc ->
+                val amountChanged = amount != currentEdit.amount
+                viewModel.updateTransaction(
+                    original = currentEdit,
+                    edited = currentEdit.copy(
+                        amount = amount,
+                        type = type,
+                        categoryId = categoryId,
+                        description = desc,
+                        originalAmount = if (amountChanged) null else currentEdit.originalAmount,
+                        originalCurrency = if (amountChanged) null else currentEdit.originalCurrency
+                    ),
+                    applyToSimilar = applyToSimilar
+                )
+                editingTx = null
             }
         )
     }

@@ -540,6 +540,16 @@ class MainViewModel(
         }
     }
 
+    fun updateTransaction(original: TransactionEntity,edited:TransactionEntity,applyToSimilar: Boolean) {
+        viewModelScope.launch {
+            if (applyToSimilar && edited.categoryId != original.categoryId) {
+           repository.recategorizeSimilar(original, edited.categoryId)     
+            }
+       val period = repository.periodForDate(edited.date)
+       repository.updateTransaction(edited.copy(periodId = period.id ))     
+        }
+    }
+
     fun addGoal(
         title: String,
         targetAmount: Double,

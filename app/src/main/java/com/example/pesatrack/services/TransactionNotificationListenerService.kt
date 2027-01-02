@@ -97,11 +97,14 @@ class TransactionNotificationListenerService : NotificationListenerService() {
                     // AUTO-RECORD MODE
                     // 1. Resolve Category
                     val categories = repo.getAllCategories().first()
-                    val matchedCategory = categories.firstOrNull {
-                        it.name.equals(parsed.suggestedCategory, ignoreCase = true)
-                    } ?: categories.firstOrNull {
-                        if (parsed.type == "INCOME") it.type == "INCOME" else it.type == "EXPENSE"
-                    } ?: categories.firstOrNull()
+                    val learnedId = repo.learnedCategories()[repo.learnKey(parsed.type, parsed.counterparty)]
+                    val matchedCategory = categories.firstOrNull { it.id == learnedId }
+                        ?: categories.firstOrNull {
+                            it.name.equals(parsed.suggestedCategory, ignoreCase = true)
+                        } ?: categories.firstOrNull {
+                            if (parsed.type == "INCOME") it.type == "INCOME" else it.type == "EXPENSE"
+                        } ?: categories.firstOrNull()
+
 
                     val categoryId = matchedCategory?.id ?: 1L
 
